@@ -14,7 +14,6 @@ import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
-import android.util.DisplayMetrics
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import com.flappypilot.accessibility.GameTapService
@@ -79,11 +78,10 @@ class ScreenCaptureService : Service() {
                 }
             }
 
-            // На Android 14+ callback нужно зарегистрировать
-            // до создания VirtualDisplay.
             projection?.registerCallback(callback, null)
 
-            val metrics = DisplayMetrics()
+            val metrics = android.util.DisplayMetrics()
+
             @Suppress("DEPRECATION")
             (getSystemService(WINDOW_SERVICE) as WindowManager)
                 .defaultDisplay.getRealMetrics(metrics)
@@ -108,8 +106,7 @@ class ScreenCaptureService : Service() {
                         val buffer = plane.buffer
                         val pixelStride = plane.pixelStride
                         val rowStride = plane.rowStride
-                        val rowPadding =
-                            rowStride - pixelStride * image.width
+                        val rowPadding = rowStride - pixelStride * image.width
 
                         val bitmap = Bitmap.createBitmap(
                             image.width + rowPadding / pixelStride,
@@ -132,6 +129,12 @@ class ScreenCaptureService : Service() {
                         val tap = FlightController.onFrame(frame)
                         frame.recycle()
 
+                        GameTapService.instance?.updateOverlay(
+                            FlightController.latestDetection,
+                            FlightController.confidence,
+                            FlightController.lastStatus
+                        )
+
                         if (tap) {
                             if (GameTapService.instance != null) {
                                 GameTapService.instance?.tap()
@@ -145,6 +148,11 @@ class ScreenCaptureService : Service() {
                         FlightController.autopilotEnabled = false
                         FlightController.lastStatus =
                             "Ошибка обработки кадра — остановка"
+                        GameTapService.instance?.updateOverlay(
+                            null,
+                            0f,
+                            FlightController.lastStatus
+                        )
                     } finally {
                         image.close()
                     }
@@ -175,23 +183,22 @@ class ScreenCaptureService : Service() {
     }
 
     private fun notification(): Notification {
-        val manager =
-            getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        val channelId = "flappypilot_capture"
 
-        if (Build.VERSION.SDK_INT >= 26) {
-            manager.createNotificationChannel(
-                NotificationChannel(
-                    "capture",
-                    "FlappyPilot capture",
-                    NotificationManager.IMPORTANCE_LOW
-                )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                channelId,
+                "FlappyPilot screen capture",
+                NotificationManager.IMPORTANCE_LOW
             )
+            getSystemService(NotificationManager::class.java)
+                .createNotificationChannel(channel)
         }
 
-        return NotificationCompat.Builder(this, "capture")
-            .setSmallIcon(android.R.drawable.ic_media_play)
+        return NotificationCompat.Builder(this, channelId)
             .setContentTitle("FlappyPilot")
             .setContentText("Захват экрана активен")
+            .setSmallIcon(android.R.drawable.ic_media_play)
             .setOngoing(true)
             .build()
     }
