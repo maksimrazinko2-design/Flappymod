@@ -29,7 +29,16 @@ class MainActivity : ComponentActivity() {
                     .putExtra(ScreenCaptureService.EXTRA_CODE, result.resultCode)
                     .putExtra(ScreenCaptureService.EXTRA_DATA, result.data)
 
-                ContextCompat.startForegroundService(this, intent)
+                try {
+                    ContextCompat.startForegroundService(this, intent)
+                } catch (e: Exception) {
+                    FlightController.autopilotEnabled = false
+                    FlightController.lastStatus =
+                        "Не удалось запустить захват: ${e.javaClass.simpleName}"
+                }
+            } else {
+                FlightController.autopilotEnabled = false
+                FlightController.lastStatus = "Разрешение захвата отменено"
             }
         }
 
@@ -51,6 +60,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) {
             while (true) {
                 enabled = FlightController.autopilotEnabled
+                capture = ScreenCaptureService.isRunning
                 status = FlightController.lastStatus
                 confidence = FlightController.confidence
                 birdY = FlightController.lastBirdY
@@ -95,7 +105,6 @@ class MainActivity : ComponentActivity() {
                             projectionLauncher.launch(
                                 manager.createScreenCaptureIntent()
                             )
-                            capture = true
                         } else {
                             stopService(
                                 Intent(this@MainActivity, ScreenCaptureService::class.java)
@@ -159,7 +168,10 @@ class MainActivity : ComponentActivity() {
                 }
 
                 OutlinedButton(
-                    onClick = { FlightController.reset() },
+                    onClick = {
+                        FlightController.reset()
+                        enabled = false
+                    },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Сбросить отслеживание")
