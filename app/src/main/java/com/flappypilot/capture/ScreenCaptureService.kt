@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -136,14 +137,15 @@ class ScreenCaptureService : Service() {
 
                             bitmap.copyPixelsFromBuffer(buffer)
 
+                            // Always make an independent, tightly-sized frame.
+                            // Bitmap.createBitmap(source, ...) may return the source
+                            // itself when the crop covers the full bitmap.
                             val frame = Bitmap.createBitmap(
-                                bitmap,
-                                0,
-                                0,
                                 image.width,
-                                image.height
+                                image.height,
+                                Bitmap.Config.ARGB_8888
                             )
-
+                            Canvas(frame).drawBitmap(bitmap, 0f, 0f, null)
                             bitmap.recycle()
 
                             val tap = try {
@@ -212,6 +214,8 @@ class ScreenCaptureService : Service() {
                 throw IllegalStateException("VirtualDisplay is null")
             }
 
+            isRunning = true
+            FlightController.lastStatus = "Захват запущен · ожидание распознавания"
             Log.i(
                 TAG,
                 "Capture started: ${metrics.widthPixels}x${metrics.heightPixels}"
@@ -265,6 +269,7 @@ class ScreenCaptureService : Service() {
 
     override fun onDestroy() {
         stopping = true
+        isRunning = false
         FlightController.autopilotEnabled = false
 
         try {
@@ -290,7 +295,8 @@ class ScreenCaptureService : Service() {
         reader = null
         projection = null
 
-        worker.shutdownNow()
+        // Let queued frames run their finally blocks and close their Image objects.
+        worker.shutdown()
 
         super.onDestroy()
     }
@@ -298,6 +304,10 @@ class ScreenCaptureService : Service() {
     companion object {
         private const val TAG = "FlappyPilotCapture"
         private const val NOTIFICATION_ID = 41
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
 
         const val EXTRA_CODE = "code"
         const val EXTRA_DATA = "data"
