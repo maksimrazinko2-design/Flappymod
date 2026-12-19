@@ -116,7 +116,7 @@ class GameTapService : AccessibilityService() {
                 GestureDescription.Builder()
                     .addStroke(stroke)
                     .build(),
-                object : GestureResultCallback() {
+                object : AccessibilityService.GestureResultCallback() {
                     override fun onCancelled(gestureDescription: GestureDescription?) {
                         FlightController.autopilotEnabled = false
                         FlightController.lastStatus = "Android отменил касание — автопилот выключен"
