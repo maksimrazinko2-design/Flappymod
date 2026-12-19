@@ -18,7 +18,9 @@ object FlightController {
 
     @Volatile var latestDetection: Detection? = null
 
+    private var prevX = Float.NaN
     private var prevY = Float.NaN
+    private var missedFrames = 0
     private var prevTime = 0L
     private var lastTap = 0L
     private var stableFrames = 0
@@ -43,7 +45,9 @@ object FlightController {
 
     @Synchronized
     fun reset() {
+        prevX = Float.NaN
         prevY = Float.NaN
+        missedFrames = 0
         prevTime = 0
         lastTap = 0
         stableFrames = 0
@@ -64,16 +68,25 @@ object FlightController {
         val d = detect(bitmap)
 
         if (d == null) {
+            missedFrames++
             stableFrames = 0
             confidence = 0f
             latestDetection = null
-            autopilotEnabled = false
-            lastStatus = "Кадр получен, объекты не найдены — автопилот выключен"
-            prevY = Float.NaN
-            prevTime = 0
+            // A brief blurred/rotated frame must not immediately stop the autopilot.
+            // No tap is sent without a fresh, complete detection.
+            if (missedFrames >= 8) {
+                autopilotEnabled = false
+                lastStatus = "8 кадров без распознавания — автопилот выключен"
+                prevX = Float.NaN
+                prevY = Float.NaN
+                prevTime = 0
+            } else {
+                lastStatus = "Кадр без распознавания · повторная проверка " + missedFrames + "/8"
+            }
             return false
         }
 
+        missedFrames = 0
         stableFrames++
         latestDetection = d
         lastBirdY = d.birdY
@@ -88,6 +101,7 @@ object FlightController {
             (d.birdY - prevY) / dt
         } else 0f
 
+        prevX = d.birdLeft + (d.birdRight - d.birdLeft) / 2f
         prevY = d.birdY
         prevTime = now
 
@@ -185,23 +199,25 @@ object FlightController {
             }
         }
 
-        // Find the bird in the left part of the screen.
-        val winW = max(22, (w * 0.17f / step).toInt())
-        val winH = max(22, (h * 0.105f / step).toInt())
+        // Rotation-tolerant search: the tilted pixel-art sprite changes its
+        // bounding box, so use a wider scan and score stable warm body/beak colors.
+        val winW = max(16, (w * 0.115f / step).toInt())
+        val winH = max(16, (h * 0.075f / step).toInt())
         var bestScore = 0f
         var birdCx = -1
         var birdCy = -1
 
-        val yStart = (h * 0.20f / step).toInt().coerceAtLeast(0)
-        val yEnd = (h * 0.90f / step).toInt().coerceAtMost(sh)
-        val xEnd = (w * 0.36f / step).toInt().coerceAtMost(sw)
-        val stride = max(2, 5 / step)
+        val yStart = (h * 0.08f / step).toInt().coerceAtLeast(0)
+        val yEnd = (h * 0.96f / step).toInt().coerceAtMost(sh)
+        val xStart = (w * 0.015f / step).toInt().coerceAtLeast(0)
+        val xEnd = (w * 0.62f / step).toInt().coerceAtMost(sw)
+        val stride = max(1, 4 / step)
 
         for (cy in yStart until yEnd step stride) {
             val ya = (cy - winH / 2).coerceAtLeast(0)
             val yb = (cy + winH / 2).coerceAtMost(sh)
 
-            for (cx in (w * 0.035f / step).toInt() until xEnd step stride) {
+            for (cx in xStart until xEnd step stride) {
                 val xa = (cx - winW / 2).coerceAtLeast(0)
                 val xb = (cx + winW / 2).coerceAtMost(sw)
 
@@ -217,8 +233,16 @@ object FlightController {
                     }
                 }
 
-                if (nr >= 7 && nb >= 12 && no >= 2) {
-                    val score = nr * 2.2f + no * 3.2f + nb * 0.28f
+                val warm = nr + no
+                if (warm >= 7) {
+                    val centerX = cx * step.toFloat()
+                    val centerY = cy * step.toFloat()
+                    val continuityPenalty = if (prevX.isFinite() && prevY.isFinite()) {
+                        val dx = (centerX - prevX) / (w * 0.22f)
+                        val dy = (centerY - prevY) / (h * 0.18f)
+                        min(12f, (dx * dx + dy * dy) * 3f)
+                    } else 0f
+                    val score = warm * 2.8f + no * 1.4f + nb * 0.12f - continuityPenalty
                     if (score > bestScore) {
                         bestScore = score
                         birdCx = cx
@@ -246,9 +270,7 @@ object FlightController {
 
         for (yy in by0 until by1) {
             for (xx in bx0 until bx1) {
-                if (red[yy][xx] || orange[yy][xx] ||
-                    (blue[yy][xx] && yy > birdCy - winH / 3)
-                ) {
+                if (red[yy][xx] || orange[yy][xx]) {
                     sumX += xx
                     sumY += yy
                     count++
@@ -261,7 +283,7 @@ object FlightController {
             }
         }
 
-        if (count < 18 || maxBirdX < minBirdX || maxBirdY < minBirdY) {
+        if (count < 7 || maxBirdX < minBirdX || maxBirdY < minBirdY) {
             return null
         }
 
@@ -386,9 +408,9 @@ object FlightController {
         val pipeRight = max(upperBounds.second, lowerBounds.second).toFloat()
 
         val confidence = (
-            0.72f +
-                min(0.16f, bestScore / 900f) +
-                min(0.08f, chosenScore.toFloat() / (sh * 1.5f))
+            0.66f +
+                min(0.20f, bestScore / 260f) +
+                min(0.10f, chosenScore.toFloat() / (sh * 1.5f))
             ).coerceAtMost(0.96f)
 
         return Detection(
