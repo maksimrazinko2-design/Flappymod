@@ -1,7 +1,11 @@
 
 package com.flappypilot.capture
 
-import android.app.*
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -14,6 +18,7 @@ import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import com.flappypilot.accessibility.GameTapService
@@ -25,7 +30,11 @@ class ScreenCaptureService : Service() {
     private var projection: MediaProjection? = null
     private var reader: ImageReader? = null
     private var display: VirtualDisplay? = null
+
     private val worker = Executors.newSingleThreadExecutor()
+
+    @Volatile
+    private var stopping = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -35,14 +44,19 @@ class ScreenCaptureService : Service() {
         startId: Int
     ): Int {
         try {
+            if (projection != null) {
+                Log.w(TAG, "Capture is already running")
+                return START_NOT_STICKY
+            }
+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(
-                    41,
+                    NOTIFICATION_ID,
                     notification(),
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
                 )
             } else {
-                startForeground(41, notification())
+                startForeground(NOTIFICATION_ID, notification())
             }
 
             val code = intent?.getIntExtra(
@@ -72,6 +86,7 @@ class ScreenCaptureService : Service() {
 
             val callback = object : MediaProjection.Callback() {
                 override fun onStop() {
+                    Log.i(TAG, "MediaProjection stopped")
                     FlightController.autopilotEnabled = false
                     FlightController.lastStatus = "Захват остановлен"
                     stopSelf()
@@ -96,66 +111,89 @@ class ScreenCaptureService : Service() {
             reader?.setOnImageAvailableListener({ source ->
                 val image = try {
                     source.acquireLatestImage()
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    Log.e(TAG, "Could not acquire image", e)
                     null
                 } ?: return@setOnImageAvailableListener
 
-                worker.execute {
-                    try {
-                        val plane = image.planes[0]
-                        val buffer = plane.buffer
-                        val pixelStride = plane.pixelStride
-                        val rowStride = plane.rowStride
-                        val rowPadding = rowStride - pixelStride * image.width
+                try {
+                    worker.execute {
+                        try {
+                            if (stopping) return@execute
 
-                        val bitmap = Bitmap.createBitmap(
-                            image.width + rowPadding / pixelStride,
-                            image.height,
-                            Bitmap.Config.ARGB_8888
-                        )
+                            val plane = image.planes[0]
+                            val buffer = plane.buffer
+                            val pixelStride = plane.pixelStride
+                            val rowStride = plane.rowStride
+                            val rowPadding =
+                                rowStride - pixelStride * image.width
 
-                        bitmap.copyPixelsFromBuffer(buffer)
+                            val bitmap = Bitmap.createBitmap(
+                                image.width + rowPadding / pixelStride,
+                                image.height,
+                                Bitmap.Config.ARGB_8888
+                            )
 
-                        val frame = Bitmap.createBitmap(
-                            bitmap,
-                            0,
-                            0,
-                            image.width,
-                            image.height
-                        )
+                            bitmap.copyPixelsFromBuffer(buffer)
 
-                        bitmap.recycle()
+                            val frame = Bitmap.createBitmap(
+                                bitmap,
+                                0,
+                                0,
+                                image.width,
+                                image.height
+                            )
 
-                        val tap = FlightController.onFrame(frame)
-                        frame.recycle()
+                            bitmap.recycle()
 
-                        GameTapService.instance?.updateOverlay(
-                            FlightController.latestDetection,
-                            FlightController.confidence,
-                            FlightController.lastStatus
-                        )
-
-                        if (tap) {
-                            if (GameTapService.instance != null) {
-                                GameTapService.instance?.tap()
-                            } else {
-                                FlightController.autopilotEnabled = false
-                                FlightController.lastStatus =
-                                    "Нет AccessibilityService — автопилот выключен"
+                            val tap = try {
+                                FlightController.onFrame(frame)
+                            } finally {
+                                frame.recycle()
                             }
+
+                            val service = GameTapService.instance
+
+                            if (service != null && GameTapService.overlayReady) {
+                                service.updateOverlay(
+                                    FlightController.latestDetection,
+                                    FlightController.confidence,
+                                    FlightController.lastStatus
+                                )
+                            } else {
+                                Log.w(
+                                    TAG,
+                                    "Accessibility overlay is not connected"
+                                )
+                            }
+
+                            if (tap) {
+                                if (service != null) {
+                                    service.tap()
+                                } else {
+                                    FlightController.autopilotEnabled = false
+                                    FlightController.lastStatus =
+                                        "Нет AccessibilityService — автопилот выключен"
+                                }
+                            }
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Frame processing failed", e)
+                            FlightController.autopilotEnabled = false
+                            FlightController.lastStatus =
+                                "Ошибка обработки кадра: ${e.javaClass.simpleName}"
+
+                            GameTapService.instance?.updateOverlay(
+                                null,
+                                0f,
+                                FlightController.lastStatus
+                            )
+                        } finally {
+                            image.close()
                         }
-                    } catch (_: Exception) {
-                        FlightController.autopilotEnabled = false
-                        FlightController.lastStatus =
-                            "Ошибка обработки кадра — остановка"
-                        GameTapService.instance?.updateOverlay(
-                            null,
-                            0f,
-                            FlightController.lastStatus
-                        )
-                    } finally {
-                        image.close()
                     }
+                } catch (e: Exception) {
+                    image.close()
+                    Log.e(TAG, "Could not queue frame", e)
                 }
             }, null)
 
@@ -170,12 +208,33 @@ class ScreenCaptureService : Service() {
                 null
             )
 
-            FlightController.lastStatus = "Захват экрана запущен"
+            if (display == null) {
+                throw IllegalStateException("VirtualDisplay is null")
+            }
+
+            Log.i(
+                TAG,
+                "Capture started: ${metrics.widthPixels}x${metrics.heightPixels}"
+            )
+
+            if (GameTapService.overlayReady) {
+                GameTapService.instance?.updateOverlay(
+                    null,
+                    0f,
+                    "ЗАХВАТ ЗАПУЩЕН"
+                )
+            } else {
+                FlightController.lastStatus =
+                    "Захват запущен, но оверлей не подключён"
+            }
 
         } catch (e: Exception) {
+            Log.e(TAG, "Capture startup failed", e)
+
             FlightController.autopilotEnabled = false
             FlightController.lastStatus =
                 "Ошибка запуска захвата: ${e.javaClass.simpleName}"
+
             stopSelf()
         }
 
@@ -191,6 +250,7 @@ class ScreenCaptureService : Service() {
                 "FlappyPilot screen capture",
                 NotificationManager.IMPORTANCE_LOW
             )
+
             getSystemService(NotificationManager::class.java)
                 .createNotificationChannel(channel)
         }
@@ -204,15 +264,41 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onDestroy() {
+        stopping = true
         FlightController.autopilotEnabled = false
-        display?.release()
-        reader?.close()
-        projection?.stop()
+
+        try {
+            display?.release()
+        } catch (e: Exception) {
+            Log.e(TAG, "Display release failed", e)
+        }
+
+        try {
+            reader?.setOnImageAvailableListener(null, null)
+            reader?.close()
+        } catch (e: Exception) {
+            Log.e(TAG, "ImageReader cleanup failed", e)
+        }
+
+        try {
+            projection?.stop()
+        } catch (e: Exception) {
+            Log.e(TAG, "Projection cleanup failed", e)
+        }
+
+        display = null
+        reader = null
+        projection = null
+
         worker.shutdownNow()
+
         super.onDestroy()
     }
 
     companion object {
+        private const val TAG = "FlappyPilotCapture"
+        private const val NOTIFICATION_ID = 41
+
         const val EXTRA_CODE = "code"
         const val EXTRA_DATA = "data"
     }
