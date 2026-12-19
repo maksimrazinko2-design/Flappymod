@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RectF
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -21,16 +22,22 @@ class GameTapService : AccessibilityService() {
     private var overlay: DetectionOverlay? = null
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+
     override fun onInterrupt() = Unit
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        overlayReady = false
 
         try {
-            windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+            val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+            windowManager = wm
 
             val view = DetectionOverlay(this)
+            view.setBackgroundColor(Color.TRANSPARENT)
+            view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -42,23 +49,44 @@ class GameTapService : AccessibilityService() {
             )
 
             params.gravity = Gravity.TOP or Gravity.START
-            windowManager?.addView(view, params)
+
+            wm.addView(view, params)
+
             overlay = view
-        } catch (_: Exception) {
+            overlayReady = true
+
+            FlightController.lastStatus = "Оверлей подключён"
+            Log.i(TAG, "Accessibility overlay successfully added")
+            view.update(null, 0f, "ОЖИДАНИЕ КАДРА")
+        } catch (e: Exception) {
+            overlayReady = false
             overlay = null
+
+            val message = "Ошибка оверлея: ${e.javaClass.simpleName}"
+            FlightController.lastStatus = message
+
+            Log.e(TAG, "Could not create accessibility overlay", e)
         }
     }
 
     override fun onDestroy() {
+        overlayReady = false
+
         try {
-            overlay?.let { windowManager?.removeView(it) }
-        } catch (_: Exception) {
+            overlay?.let { view ->
+                windowManager?.removeView(view)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not remove overlay", e)
         }
 
         overlay = null
         windowManager = null
 
-        if (instance === this) instance = null
+        if (instance === this) {
+            instance = null
+        }
+
         super.onDestroy()
     }
 
@@ -71,23 +99,31 @@ class GameTapService : AccessibilityService() {
     }
 
     fun tap() {
-        val dm = android.util.DisplayMetrics()
+        try {
+            val dm = android.util.DisplayMetrics()
 
-        @Suppress("DEPRECATION")
-        (getSystemService(WINDOW_SERVICE) as WindowManager)
-            .defaultDisplay.getRealMetrics(dm)
+            @Suppress("DEPRECATION")
+            (getSystemService(WINDOW_SERVICE) as WindowManager)
+                .defaultDisplay.getRealMetrics(dm)
 
-        val path = Path().apply {
-            moveTo(dm.widthPixels * 0.5f, dm.heightPixels * 0.55f)
+            val path = Path().apply {
+                moveTo(dm.widthPixels * 0.5f, dm.heightPixels * 0.55f)
+            }
+
+            val stroke = GestureDescription.StrokeDescription(path, 0, 45)
+
+            dispatchGesture(
+                GestureDescription.Builder()
+                    .addStroke(stroke)
+                    .build(),
+                null,
+                null
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Gesture dispatch failed", e)
+            FlightController.autopilotEnabled = false
+            FlightController.lastStatus = "Ошибка отправки нажатия"
         }
-
-        val stroke = GestureDescription.StrokeDescription(path, 0, 45)
-
-        dispatchGesture(
-            GestureDescription.Builder().addStroke(stroke).build(),
-            null,
-            null
-        )
     }
 
     private class DetectionOverlay(context: GameTapService) : View(context) {
@@ -97,6 +133,9 @@ class GameTapService : AccessibilityService() {
 
         @Volatile
         private var currentConfidence = 0f
+
+        @Volatile
+        private var currentStatus = "ОЖИДАНИЕ КАДРА"
 
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -117,6 +156,7 @@ class GameTapService : AccessibilityService() {
             post {
                 detection = newDetection
                 currentConfidence = confidence
+                currentStatus = status
                 invalidate()
             }
         }
@@ -126,54 +166,74 @@ class GameTapService : AccessibilityService() {
 
             val d = detection
 
-            if (d == null) {
-                paint.color = Color.RED
-                paint.style = Paint.Style.FILL
-                canvas.drawRoundRect(
-                    RectF(16f, 50f, width - 16f, 105f),
-                    12f, 12f, paint
+            if (d != null) {
+                // Синяя рамка — птица.
+                paint.color = Color.BLUE
+                canvas.drawRect(
+                    d.birdLeft,
+                    d.birdTop,
+                    d.birdRight,
+                    d.birdBottom,
+                    paint
                 )
-                textPaint.color = Color.WHITE
-                canvas.drawText("НЕТ РАСПОЗНАВАНИЯ", 30f, 87f, textPaint)
-                paint.style = Paint.Style.STROKE
-                return
+
+                // Зелёные рамки — верхняя и нижняя трубы.
+                paint.color = Color.GREEN
+
+                canvas.drawRect(
+                    d.pipeLeft,
+                    d.upperPipeTop,
+                    d.pipeRight,
+                    d.upperPipeBottom,
+                    paint
+                )
+
+                canvas.drawRect(
+                    d.pipeLeft,
+                    d.lowerPipeTop,
+                    d.pipeRight,
+                    d.lowerPipeBottom,
+                    paint
+                )
+
+                // Жёлтая линия — центр прохода.
+                paint.color = Color.YELLOW
+                canvas.drawLine(
+                    d.pipeLeft,
+                    d.gapY,
+                    d.pipeRight,
+                    d.gapY,
+                    paint
+                )
             }
 
-            // Синяя рамка — птица.
-            paint.color = Color.BLUE
-            canvas.drawRect(
-                d.birdLeft, d.birdTop, d.birdRight, d.birdBottom, paint
-            )
-
-            // Зелёные рамки — трубы.
-            paint.color = Color.GREEN
-            canvas.drawRect(
-                d.pipeLeft, d.upperPipeTop,
-                d.pipeRight, d.upperPipeBottom, paint
-            )
-            canvas.drawRect(
-                d.pipeLeft, d.lowerPipeTop,
-                d.pipeRight, d.lowerPipeBottom, paint
-            )
-
-            // Жёлтая линия — центр прохода.
-            paint.color = Color.YELLOW
-            canvas.drawLine(
-                d.pipeLeft, d.gapY, d.pipeRight, d.gapY, paint
-            )
-
-            // Статус распознавания.
+            // Диагностическая панель отображается даже без распознавания.
             paint.style = Paint.Style.FILL
-            paint.color = Color.argb(190, 0, 0, 0)
+            paint.color = Color.argb(210, 0, 0, 0)
+
             canvas.drawRoundRect(
-                RectF(16f, 50f, width - 16f, 105f),
-                12f, 12f, paint
+                RectF(16f, 50f, width - 16f, 145f),
+                12f,
+                12f,
+                paint
             )
+
+            textPaint.color = if (d == null) Color.RED else Color.GREEN
+
+            val firstLine = if (d == null) {
+                "НЕТ РАСПОЗНАВАНИЯ"
+            } else {
+                "РАСПОЗНАНО · ${(currentConfidence * 100).toInt()}%"
+            }
+
+            canvas.drawText(firstLine, 30f, 87f, textPaint)
 
             textPaint.color = Color.WHITE
             canvas.drawText(
-                "РАСПОЗНАНО · ${(currentConfidence * 100).toInt()}%",
-                30f, 87f, textPaint
+                currentStatus.take(42),
+                30f,
+                125f,
+                textPaint
             )
 
             paint.style = Paint.Style.STROKE
@@ -181,7 +241,12 @@ class GameTapService : AccessibilityService() {
     }
 
     companion object {
+        private const val TAG = "FlappyPilotOverlay"
+
         @Volatile
         var instance: GameTapService? = null
+
+        @Volatile
+        var overlayReady: Boolean = false
     }
 }
