@@ -1,4 +1,3 @@
-```kotlin
 package com.flappypilot
 
 import android.app.Activity
@@ -175,4 +174,3 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
-```
