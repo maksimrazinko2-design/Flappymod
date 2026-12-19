@@ -15,7 +15,9 @@ object FlightController {
     @Volatile var confidence: Float = 0f
 
     @Volatile var latestDetection: Detection? = null
+    @Volatile var detectorDiagnostic: String = "Ожидание первого кадра"
 
+    private var missedFrames = 0
     private var prevY = Float.NaN
     private var prevTime = 0L
     private var lastTap = 0L
@@ -45,6 +47,9 @@ object FlightController {
         prevTime = 0
         lastTap = 0
         stableFrames = 0
+        missedFrames = 0
+        autopilotEnabled = false
+        detectorDiagnostic = "Отслеживание сброшено"
         lastBirdY = Float.NaN
         lastGapY = Float.NaN
         confidence = 0f
@@ -58,16 +63,26 @@ object FlightController {
         val d = detect(bitmap)
 
         if (d == null) {
+            missedFrames++
             stableFrames = 0
             confidence = 0f
             latestDetection = null
-            autopilotEnabled = false
-            lastStatus = "Птица/трубы не подтверждены — автопилот выключен"
+            lastBirdY = Float.NaN
+            lastGapY = Float.NaN
+            if (missedFrames >= 3) {
+                autopilotEnabled = false
+            }
+            lastStatus = if (autopilotEnabled) {
+                "$detectorDiagnostic · пропуск $missedFrames/3"
+            } else {
+                "$detectorDiagnostic — автопилот выключен"
+            }
             prevY = Float.NaN
             prevTime = 0
             return false
         }
 
+        missedFrames = 0
         stableFrames++
         latestDetection = d
         lastBirdY = d.birdY
@@ -122,7 +137,11 @@ object FlightController {
     fun detect(b: Bitmap): Detection? {
         val w = b.width
         val h = b.height
-        if (w < 240 || h < 500) return null
+        if (w < 240 || h < 500) {
+            detectorDiagnostic = "Кадр слишком маленький: ${w}x${h}"
+            return null
+        }
+        detectorDiagnostic = "Проверка изображения"
 
         val step = max(2, w / 360)
         val sw = w / step
@@ -194,7 +213,10 @@ object FlightController {
             }
         }
 
-        if (birdCx < 0) return null
+        if (birdCx < 0) {
+            detectorDiagnostic = "Птица не найдена: не совпали цвета шапки, тела и клюва"
+            return null
+        }
 
         // Refine bird position and estimate its visible bounding rectangle.
         val bx0 = (birdCx - winW / 2).coerceAtLeast(0)
@@ -228,6 +250,7 @@ object FlightController {
         }
 
         if (count < 18 || maxBirdX < minBirdX || maxBirdY < minBirdY) {
+            detectorDiagnostic = "Кандидат птицы найден, но контур слишком слабый"
             return null
         }
 
@@ -297,14 +320,21 @@ object FlightController {
             }
         }
 
-        val pair = chosen ?: return null
+        val pair = chosen ?: run {
+            detectorDiagnostic = "Птица найдена, но пара бирюзовых труб не найдена"
+            return null
+        }
         val top = pair.first.bottom * step
         val bottom = pair.second.top * step
 
-        if (bottom <= top) return null
+        if (bottom <= top) {
+            detectorDiagnostic = "Некорректная геометрия прохода между трубами"
+            return null
+        }
 
         val gapHeight = bottom - top
         if (gapHeight < h * 0.10f || gapHeight > h * 0.40f) {
+            detectorDiagnostic = "Найденный проход не прошёл проверку размера"
             return null
         }
 
@@ -357,6 +387,7 @@ object FlightController {
                 min(0.08f, chosenScore.toFloat() / (sh * 1.5f))
             ).coerceAtMost(0.96f)
 
+        detectorDiagnostic = "Птица и проход найдены"
         return Detection(
             birdY = birdY,
             gapY = (top + bottom) / 2f,
