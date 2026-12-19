@@ -21,7 +21,6 @@ class GameTapService : AccessibilityService() {
     private var overlay: DetectionOverlay? = null
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
-
     override fun onInterrupt() = Unit
 
     override fun onServiceConnected() {
@@ -31,7 +30,7 @@ class GameTapService : AccessibilityService() {
         try {
             windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
-            val view = DetectionOverlay()
+            val view = DetectionOverlay(this)
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -91,16 +90,13 @@ class GameTapService : AccessibilityService() {
         )
     }
 
-    private class DetectionOverlay : View(instance) {
+    private class DetectionOverlay(context: GameTapService) : View(context) {
 
         @Volatile
         private var detection: FlightController.Detection? = null
 
         @Volatile
         private var currentConfidence = 0f
-
-        @Volatile
-        private var currentStatus = "Ожидание распознавания"
 
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -121,7 +117,6 @@ class GameTapService : AccessibilityService() {
             post {
                 detection = newDetection
                 currentConfidence = confidence
-                currentStatus = status
                 invalidate()
             }
         }
@@ -138,12 +133,8 @@ class GameTapService : AccessibilityService() {
                     RectF(16f, 50f, width - 16f, 105f),
                     12f, 12f, paint
                 )
-
                 textPaint.color = Color.WHITE
-                canvas.drawText(
-                    "НЕТ РАСПОЗНАВАНИЯ",
-                    30f, 87f, textPaint
-                )
+                canvas.drawText("НЕТ РАСПОЗНАВАНИЯ", 30f, 87f, textPaint)
                 paint.style = Paint.Style.STROKE
                 return
             }
@@ -151,46 +142,29 @@ class GameTapService : AccessibilityService() {
             // Синяя рамка — птица.
             paint.color = Color.BLUE
             canvas.drawRect(
-                d.birdLeft,
-                d.birdTop,
-                d.birdRight,
-                d.birdBottom,
-                paint
+                d.birdLeft, d.birdTop, d.birdRight, d.birdBottom, paint
             )
 
-            // Зелёные рамки — верхняя и нижняя трубы.
+            // Зелёные рамки — трубы.
             paint.color = Color.GREEN
-
             canvas.drawRect(
-                d.pipeLeft,
-                d.upperPipeTop,
-                d.pipeRight,
-                d.upperPipeBottom,
-                paint
+                d.pipeLeft, d.upperPipeTop,
+                d.pipeRight, d.upperPipeBottom, paint
+            )
+            canvas.drawRect(
+                d.pipeLeft, d.lowerPipeTop,
+                d.pipeRight, d.lowerPipeBottom, paint
             )
 
-            canvas.drawRect(
-                d.pipeLeft,
-                d.lowerPipeTop,
-                d.pipeRight,
-                d.lowerPipeBottom,
-                paint
-            )
-
-            // Жёлтая линия — середина прохода.
+            // Жёлтая линия — центр прохода.
             paint.color = Color.YELLOW
             canvas.drawLine(
-                d.pipeLeft,
-                d.gapY,
-                d.pipeRight,
-                d.gapY,
-                paint
+                d.pipeLeft, d.gapY, d.pipeRight, d.gapY, paint
             )
 
-            // Информация о распознавании.
+            // Статус распознавания.
             paint.style = Paint.Style.FILL
             paint.color = Color.argb(190, 0, 0, 0)
-
             canvas.drawRoundRect(
                 RectF(16f, 50f, width - 16f, 105f),
                 12f, 12f, paint
