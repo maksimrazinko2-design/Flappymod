@@ -44,6 +44,7 @@ class ScreenCaptureService : Service() {
         flags: Int,
         startId: Int
     ): Int {
+        isRunning = false
         try {
             if (projection != null) {
                 Log.w(TAG, "Capture is already running")
