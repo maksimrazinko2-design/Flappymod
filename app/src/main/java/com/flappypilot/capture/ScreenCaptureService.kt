@@ -144,7 +144,11 @@ class ScreenCaptureService : Service() {
                                 image.height
                             )
 
-                            bitmap.recycle()
+                            // createBitmap may return the source when the crop covers the full bitmap.
+                            // Recycle only when the cropped frame is a distinct bitmap.
+                            if (frame !== bitmap) {
+                                bitmap.recycle()
+                            }
 
                             val tap = try {
                                 FlightController.onFrame(frame)

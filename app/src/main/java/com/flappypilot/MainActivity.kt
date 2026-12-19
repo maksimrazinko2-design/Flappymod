@@ -77,6 +77,8 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Text("Состояние", style = MaterialTheme.typography.titleMedium)
                         Text(status)
+                        Text("Кадров получено: ${FlightController.framesReceived}")
+                        Text("Кадр: ${FlightController.frameInfo}")
                         Text("Уверенность: ${(confidence * 100).toInt()}%")
                         Text(
                             "Птица Y: ${if (birdY.isFinite()) birdY.toInt() else "—"} · " +

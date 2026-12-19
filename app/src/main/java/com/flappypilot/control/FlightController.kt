@@ -13,6 +13,8 @@ object FlightController {
     @Volatile var lastBirdY: Float = Float.NaN
     @Volatile var lastGapY: Float = Float.NaN
     @Volatile var confidence: Float = 0f
+    @Volatile var framesReceived: Long = 0L
+    @Volatile var frameInfo: String = "Кадры ещё не поступали"
 
     @Volatile var latestDetection: Detection? = null
 
@@ -48,6 +50,8 @@ object FlightController {
         lastBirdY = Float.NaN
         lastGapY = Float.NaN
         confidence = 0f
+        framesReceived = 0L
+        frameInfo = "Кадры ещё не поступали"
         latestDetection = null
         lastStatus = "Сброшено"
     }
@@ -55,6 +59,8 @@ object FlightController {
     /** Returns true when a tap should be sent. */
     @Synchronized
     fun onFrame(bitmap: Bitmap, now: Long = System.currentTimeMillis()): Boolean {
+        framesReceived++
+        frameInfo = inspectFrame(bitmap)
         val d = detect(bitmap)
 
         if (d == null) {
@@ -62,7 +68,7 @@ object FlightController {
             confidence = 0f
             latestDetection = null
             autopilotEnabled = false
-            lastStatus = "Птица/трубы не подтверждены — автопилот выключен"
+            lastStatus = "Кадр получен, объекты не найдены — автопилот выключен"
             prevY = Float.NaN
             prevTime = 0
             return false
@@ -117,6 +123,34 @@ object FlightController {
 
         lastStatus = "Сопровождение · v=${"%.0f".format(vy)} px/с"
         return false
+    }
+
+
+    /** Samples captured pixels to separate an empty capture from a detector miss. */
+    private fun inspectFrame(bitmap: Bitmap): String {
+        val w = bitmap.width
+        val h = bitmap.height
+        var nonDark = 0
+        var redLike = 0
+        var blueLike = 0
+        var cyanLike = 0
+        val nx = 32
+        val ny = 48
+        for (iy in 0 until ny) {
+            val y = ((iy + 0.5f) * h / ny).toInt().coerceIn(0, h - 1)
+            for (ix in 0 until nx) {
+                val x = ((ix + 0.5f) * w / nx).toInt().coerceIn(0, w - 1)
+                val color = bitmap.getPixel(x, y)
+                val r = (color ushr 16) and 255
+                val g = (color ushr 8) and 255
+                val b = color and 255
+                if (r + g + b > 90) nonDark++
+                if (r > 115 && r > g * 1.28f && r > b * 1.16f) redLike++
+                if (b > 85 && b > r * 1.28f && b > g * 1.04f) blueLike++
+                if (b > 125 && g > 85 && b > r * 1.45f && g > r * 1.65f) cyanLike++
+            }
+        }
+        return "${w}x${h}; светлых ${nonDark}/1536; красн. ${redLike}, син. ${blueLike}, бир. ${cyanLike}"
     }
 
     fun detect(b: Bitmap): Detection? {
