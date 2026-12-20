@@ -39,6 +39,8 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
+    private var captureGranted by mutableStateOf(false)
+
     private fun Screen() {
         var enabled by remember { mutableStateOf(FlightController.autopilotEnabled) }
         var capture by remember { mutableStateOf(false) }
@@ -97,7 +99,6 @@ class MainActivity : ComponentActivity() {
                             projectionLauncher.launch(
                                 manager.createScreenCaptureIntent()
                             )
-                            capture = true
                         } else {
                             stopService(
                                 Intent(this@MainActivity, ScreenCaptureService::class.java)
@@ -143,18 +144,21 @@ class MainActivity : ComponentActivity() {
 
                     Switch(
                         checked = enabled,
-                        onCheckedChange = {
+                        onCheckedChange = { requested ->
                             val serviceReady =
-                                com.flappypilot.accessibility.GameTapService.instance != null
-
-                            val newValue = it && capture && serviceReady
-                            FlightController.autopilotEnabled = newValue
-                            enabled = newValue
-
-                            if (it && !newValue) {
-                                FlightController.lastStatus =
-                                    if (!capture) "Сначала включи захват"
-                                    else "Включи службу специальных возможностей"
+                                com.flappypilot.accessibility.GameTapService.overlayReady
+                            if (requested && !captureGranted) {
+                                FlightController.lastStatus = "Сначала разреши захват экрана"
+                                enabled = false
+                            } else if (requested && !serviceReady) {
+                                FlightController.lastStatus = "Подожди подключения службы специальных возможностей"
+                                enabled = false
+                            } else {
+                                FlightController.autopilotEnabled = requested
+                                enabled = requested
+                                FlightController.lastStatus = if (requested)
+                                    "Автопилот включён · ожидание распознавания"
+                                else "Автопилот выключен пользователем"
                             }
                         }
                     )

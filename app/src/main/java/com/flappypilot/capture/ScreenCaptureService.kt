@@ -185,9 +185,8 @@ class ScreenCaptureService : Service() {
                                 if (service != null) {
                                     service.tap()
                                 } else {
-                                    FlightController.autopilotEnabled = false
                                     FlightController.lastStatus =
-                                        "Нет AccessibilityService — автопилот выключен"
+                                        "Служба касаний временно недоступна · ожидание"
                                 }
                             }
                         } catch (e: Exception) {

@@ -121,8 +121,7 @@ class GameTapService : AccessibilityService() {
             )
         } catch (e: Exception) {
             Log.e(TAG, "Gesture dispatch failed", e)
-            FlightController.autopilotEnabled = false
-            FlightController.lastStatus = "Ошибка отправки нажатия"
+            FlightController.lastStatus = "Ошибка отправки касания · автопилот ожидает"
         }
     }
 
