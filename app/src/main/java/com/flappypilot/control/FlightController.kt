@@ -64,7 +64,11 @@ object FlightController {
     @Synchronized
     fun onFrame(bitmap: Bitmap, now: Long = System.currentTimeMillis()): Boolean {
         framesReceived++
-        frameInfo = inspectFrame(bitmap)
+        // Diagnostic sampling is deliberately less frequent than detection:
+        // it must not compete with the per-frame detector on mid-range phones.
+        if (framesReceived == 1L || framesReceived % 8L == 0L) {
+            frameInfo = inspectFrame(bitmap)
+        }
         val d = detect(bitmap)
 
         if (d == null) {
@@ -285,7 +289,10 @@ object FlightController {
                 }
 
                 val warm = nr + no
-                if (warm >= 7) {
+                // The winter skin has a blue body plus warm hat/beak pixels.
+                // Requiring both colour families rejects most isolated UI reds,
+                // while blue contributes enough to keep the candidate through tilt.
+                if (warm >= 4 && nb >= 3) {
                     val centerX = cx * step.toFloat()
                     val centerY = cy * step.toFloat()
                     val continuityPenalty = if (prevX.isFinite() && prevY.isFinite()) {
@@ -293,7 +300,8 @@ object FlightController {
                         val dy = (centerY - prevY) / (h * 0.18f)
                         min(12f, (dx * dx + dy * dy) * 3f)
                     } else 0f
-                    val score = warm * 2.8f + no * 1.4f + nb * 0.12f - continuityPenalty
+                    val score = warm * 2.35f + no * 1.15f +
+                        min(nb, 40) * 0.72f - continuityPenalty
                     if (score > bestScore) {
                         bestScore = score
                         birdCx = cx
@@ -313,19 +321,20 @@ object FlightController {
 
         var sumX = 0L
         var sumY = 0L
-        var count = 0
+        var warmCount = 0
         var minBirdX = sw
         var minBirdY = sh
         var maxBirdX = -1
         var maxBirdY = -1
 
+        // First lock onto the warm hat/beak pixels; these are more distinctive
+        // than the blue game background.
         for (yy in by0 until by1) {
             for (xx in bx0 until bx1) {
                 if (red[yy][xx] || orange[yy][xx]) {
                     sumX += xx
                     sumY += yy
-                    count++
-
+                    warmCount++
                     minBirdX = min(minBirdX, xx)
                     minBirdY = min(minBirdY, yy)
                     maxBirdX = max(maxBirdX, xx)
@@ -334,9 +343,37 @@ object FlightController {
             }
         }
 
-        if (count < 7 || maxBirdX < minBirdX || maxBirdY < minBirdY) {
+        if (warmCount < 4 || maxBirdX < minBirdX || maxBirdY < minBirdY) {
             return null
         }
+
+        // Include the nearby blue body in the hitbox/centroid. A small margin
+        // accommodates the sprite's changing tilt without swallowing the sky.
+        val margin = 3
+        val bodyLeft = (minBirdX - margin).coerceAtLeast(bx0)
+        val bodyRight = (maxBirdX + margin).coerceAtMost(bx1 - 1)
+        val bodyTop = (minBirdY - margin).coerceAtLeast(by0)
+        val bodyBottom = (maxBirdY + margin).coerceAtMost(by1 - 1)
+        for (yy in bodyTop..bodyBottom) {
+            for (xx in bodyLeft..bodyRight) {
+                if (blue[yy][xx] && !(red[yy][xx] || orange[yy][xx])) {
+                    sumX += xx
+                    sumY += yy
+                    minBirdX = min(minBirdX, xx)
+                    minBirdY = min(minBirdY, yy)
+                    maxBirdX = max(maxBirdX, xx)
+                    maxBirdY = max(maxBirdY, yy)
+                }
+            }
+        }
+
+        val count = warmCount + (0 until sh).sumOf { yy ->
+            (0 until sw).count { xx ->
+                xx in bodyLeft..bodyRight && yy in bodyTop..bodyBottom &&
+                    blue[yy][xx] && !(red[yy][xx] || orange[yy][xx])
+            }
+        }
+        if (count < 7) return null
 
         val birdX = sumX.toFloat() / count * step
         val birdY = sumY.toFloat() / count * step
