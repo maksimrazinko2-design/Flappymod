@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
 
     private var captureGranted by mutableStateOf(false)
 
+    @Composable
     private fun Screen() {
         var enabled by remember { mutableStateOf(FlightController.autopilotEnabled) }
         val capture = captureGranted
