@@ -25,11 +25,15 @@ class MainActivity : ComponentActivity() {
     private val projectionLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+                captureGranted = true
                 val intent = Intent(this, ScreenCaptureService::class.java)
                     .putExtra(ScreenCaptureService.EXTRA_CODE, result.resultCode)
                     .putExtra(ScreenCaptureService.EXTRA_DATA, result.data)
 
                 ContextCompat.startForegroundService(this, intent)
+            } else {
+                captureGranted = false
+                FlightController.lastStatus = "Разрешение захвата не получено"
             }
         }
 
@@ -38,12 +42,11 @@ class MainActivity : ComponentActivity() {
         setContent { Screen() }
     }
 
-    @Composable
     private var captureGranted by mutableStateOf(false)
 
     private fun Screen() {
         var enabled by remember { mutableStateOf(FlightController.autopilotEnabled) }
-        var capture by remember { mutableStateOf(false) }
+        val capture = captureGranted
         var status by remember { mutableStateOf(FlightController.lastStatus) }
 
         var confidence by remember { mutableFloatStateOf(0f) }
@@ -103,7 +106,7 @@ class MainActivity : ComponentActivity() {
                             stopService(
                                 Intent(this@MainActivity, ScreenCaptureService::class.java)
                             )
-                            capture = false
+                            captureGranted = false
                             FlightController.autopilotEnabled = false
                             enabled = false
                         }
