@@ -17,10 +17,28 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.flappypilot.Diagnostics
 import com.flappypilot.capture.ScreenCaptureService
 import com.flappypilot.control.FlightController
 
 class MainActivity : ComponentActivity() {
+
+    private var pendingDiagnosticText: String = ""
+
+    private val diagnosticExportLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+            if (uri != null) {
+                try {
+                    contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
+                        it.write(pendingDiagnosticText)
+                    }
+                    FlightController.lastStatus = "Диагностический файл сохранён"
+                } catch (e: Exception) {
+                    FlightController.lastStatus = "Ошибка сохранения диагностики: " + e.javaClass.simpleName
+                }
+            }
+        }
+
 
     private val projectionLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -39,6 +57,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Diagnostics.event("APP", "MainActivity opened")
         setContent { Screen() }
     }
 
@@ -168,6 +187,32 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                OutlinedButton(
+                    onClick = {
+                        Diagnostics.event("EXPORT", "Запрошено сохранение отчёта")
+                        pendingDiagnosticText = Diagnostics.export(this@MainActivity)
+                        diagnosticExportLauncher.launch("FlappyPilot-diagnostics.txt")
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("3 · Сохранить диагностический файл")
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        Diagnostics.reset()
+                        FlightController.lastStatus = "Диагностика очищена · готова к проверке"
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Начать новую диагностическую сессию")
+                }
+
+                Text(
+                    "Начни новую сессию, включи захват, открой игру и попробуй автопилот 10–20 секунд. " +
+                    "Вернись сюда и сохрани диагностический файл.",
+                    style = MaterialTheme.typography.bodySmall
+                )
                 OutlinedButton(
                     onClick = { FlightController.reset() },
                     modifier = Modifier.fillMaxWidth()
