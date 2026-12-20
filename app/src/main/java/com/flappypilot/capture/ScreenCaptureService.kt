@@ -21,6 +21,7 @@ import android.os.IBinder
 import android.util.Log
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
+import com.flappypilot.Diagnostics
 import com.flappypilot.accessibility.GameTapService
 import com.flappypilot.control.FlightController
 import java.util.concurrent.Executors
@@ -86,10 +87,12 @@ class ScreenCaptureService : Service() {
             ) as MediaProjectionManager
 
             projection = manager.getMediaProjection(code, data)
+            Diagnostics.event("CAPTURE", "MediaProjection created")
 
             val callback = object : MediaProjection.Callback() {
                 override fun onStop() {
                     Log.i(TAG, "MediaProjection stopped")
+                    Diagnostics.event("CAPTURE", "Projection stopped by Android")
                     FlightController.autopilotEnabled = false
                     FlightController.lastStatus = "Захват остановлен"
                     stopSelf()
@@ -182,6 +185,7 @@ class ScreenCaptureService : Service() {
                             }
 
                             if (tap) {
+                                Diagnostics.event("CONTROL", "Jump request delivered; accessibilityReady=" + GameTapService.overlayReady)
                                 if (service != null) {
                                     service.tap()
                                 } else {
@@ -191,6 +195,7 @@ class ScreenCaptureService : Service() {
                             }
                         } catch (e: Exception) {
                             Log.e(TAG, "Frame processing failed", e)
+                            Diagnostics.event("ERROR", "Frame processing failed: " + e.javaClass.simpleName + ": " + e.message)
                             // A single bad frame must not disarm the user's
                             // autopilot. The next frame is still processed normally.
                             FlightController.lastStatus =
@@ -246,6 +251,7 @@ class ScreenCaptureService : Service() {
 
         } catch (e: Exception) {
             Log.e(TAG, "Capture startup failed", e)
+            Diagnostics.event("ERROR", "Capture startup failed: " + e.javaClass.simpleName + ": " + e.message)
 
             FlightController.autopilotEnabled = false
             FlightController.lastStatus =

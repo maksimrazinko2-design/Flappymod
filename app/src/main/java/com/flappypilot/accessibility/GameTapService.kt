@@ -14,6 +14,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import com.flappypilot.Diagnostics
 import com.flappypilot.control.FlightController
 
 class GameTapService : AccessibilityService() {
@@ -56,6 +57,7 @@ class GameTapService : AccessibilityService() {
             overlayReady = true
 
             FlightController.lastStatus = "Оверлей подключён"
+            Diagnostics.event("ACCESSIBILITY", "Service connected; overlay ready")
             Log.i(TAG, "Accessibility overlay successfully added")
             view.update(null, 0f, "ОЖИДАНИЕ КАДРА")
         } catch (e: Exception) {
@@ -119,11 +121,13 @@ class GameTapService : AccessibilityService() {
                 object : GestureResultCallback() {
                     override fun onCompleted(gesture: GestureDescription?) {
                         FlightController.lastStatus = "Касание выполнено Android"
+                        Diagnostics.event("TAP", "Android completed gesture")
                         Log.i(TAG, "Tap gesture completed")
                     }
 
                     override fun onCancelled(gesture: GestureDescription?) {
                         FlightController.lastStatus = "Android отменил касание · повторная попытка"
+                        Diagnostics.event("TAP_ERROR", "Android cancelled gesture")
                         Log.w(TAG, "Tap gesture was cancelled")
                     }
                 },
@@ -132,14 +136,17 @@ class GameTapService : AccessibilityService() {
 
             if (accepted) {
                 FlightController.lastStatus = "Android принял касание · выполнение"
+                Diagnostics.event("TAP", "Android accepted gesture")
                 Log.i(TAG, "Tap gesture accepted")
             } else {
                 FlightController.lastStatus = "Android не принял касание · повторная попытка"
+                Diagnostics.event("TAP_ERROR", "Android rejected gesture")
                 Log.w(TAG, "Tap gesture was rejected")
             }
         } catch (e: Exception) {
             Log.e(TAG, "Gesture dispatch failed", e)
             FlightController.lastStatus = "Ошибка отправки касания · автопилот ожидает"
+            Diagnostics.event("TAP_ERROR", "Gesture exception: " + e.javaClass.simpleName + ": " + e.message)
         }
     }
 

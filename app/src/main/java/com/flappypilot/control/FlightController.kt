@@ -2,6 +2,7 @@
 package com.flappypilot.control
 
 import android.graphics.Bitmap
+import com.flappypilot.Diagnostics
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -64,6 +65,7 @@ object FlightController {
     @Synchronized
     fun onFrame(bitmap: Bitmap, now: Long = System.currentTimeMillis()): Boolean {
         framesReceived++
+        if (framesReceived % 20L == 0L) Diagnostics.event("FRAME", "count=$framesReceived status=$lastStatus confidence=$confidence autopilot=$autopilotEnabled")
         // Diagnostic sampling is deliberately less frequent than detection:
         // it must not compete with the per-frame detector on mid-range phones.
         if (framesReceived == 1L || framesReceived % 8L == 0L) {
@@ -153,6 +155,7 @@ object FlightController {
         if (needsLift && !tooHigh && now - lastTap > 430) {
             lastTap = now
             lastStatus = "Импульс отправлен · визуальная модель"
+            Diagnostics.event("CONTROL", "Jump command generated frame=$framesReceived birdY=$birdY gapY=$gapCenter")
             return true
         }
 
