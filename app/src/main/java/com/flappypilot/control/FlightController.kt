@@ -76,7 +76,8 @@ object FlightController {
             // Treat them as an idle state rather than a detector failure.
             if (!hasPipeEvidence(bitmap)) {
                 missedFrames = 0
-                autopilotEnabled = false
+                // Keep the user's armed state while the game is in a menu/result.
+                // No taps are sent without a fresh complete detection.
                 prevX = Float.NaN
                 prevY = Float.NaN
                 prevTime = 0
@@ -90,8 +91,9 @@ object FlightController {
             // Keep checking, but never tap without a fresh complete detection.
             missedFrames++
             if (missedFrames >= 8) {
-                autopilotEnabled = false
-                lastStatus = "8 кадров без распознавания — автопилот выключен"
+                // Pause control, but do not switch off the user's toggle.
+                // Resume automatically when bird and pipes are detected again.
+                lastStatus = "Нет распознавания 8 кадров — ожидание, автопилот включён"
                 prevX = Float.NaN
                 prevY = Float.NaN
                 prevTime = 0
