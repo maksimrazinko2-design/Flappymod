@@ -171,11 +171,13 @@ object FlightController {
         var cyanLike = 0
         val nx = 32
         val ny = 48
+        val sampleRow = IntArray(w)
         for (iy in 0 until ny) {
             val y = ((iy + 0.5f) * h / ny).toInt().coerceIn(0, h - 1)
+            bitmap.getPixels(sampleRow, 0, w, 0, y, w, 1)
             for (ix in 0 until nx) {
                 val x = ((ix + 0.5f) * w / nx).toInt().coerceIn(0, w - 1)
-                val color = bitmap.getPixel(x, y)
+                val color = sampleRow[x]
                 val r = (color ushr 16) and 255
                 val g = (color ushr 8) and 255
                 val b = color and 255
@@ -200,10 +202,12 @@ object FlightController {
         val sh = h / step
         val minRun = max(12, (h * 0.075f / step).toInt())
 
+        val sampleRow = IntArray(w)
         for (x in 0 until sw step 2) {
             var run = 0
             for (y in 0 until sh) {
-                val c = bitmap.getPixel(x * step, y * step)
+                bitmap.getPixels(sampleRow, 0, w, 0, y * step, w, 1)
+                val c = sampleRow[x * step]
                 val r = (c ushr 16) and 255
                 val g = (c ushr 8) and 255
                 val b = c and 255
@@ -234,10 +238,12 @@ object FlightController {
         val orange = Array(sh) { BooleanArray(sw) }
         val cyan = Array(sh) { BooleanArray(sw) }
 
+        val sampleRow = IntArray(w)
         for (gy in 0 until sh) {
             val y = gy * step
+            b.getPixels(sampleRow, 0, w, 0, y, w, 1)
             for (gx in 0 until sw) {
-                val c = b.getPixel(gx * step, y)
+                val c = sampleRow[gx * step]
                 val r = (c ushr 16) and 255
                 val g = (c ushr 8) and 255
                 val bl = c and 255
