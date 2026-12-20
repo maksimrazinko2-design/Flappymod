@@ -189,7 +189,7 @@ object FlightController {
     private fun hasPipeEvidence(bitmap: Bitmap): Boolean {
         val w = bitmap.width
         val h = bitmap.height
-        val step = max(2, w / 360)
+        val step = max(3, w / 240)
         val sw = w / step
         val sh = h / step
         val minRun = max(12, (h * 0.075f / step).toInt())
@@ -258,7 +258,9 @@ object FlightController {
         val yEnd = (h * 0.96f / step).toInt().coerceAtMost(sh)
         val xStart = (w * 0.015f / step).toInt().coerceAtLeast(0)
         val xEnd = (w * 0.62f / step).toInt().coerceAtMost(sw)
-        val stride = max(1, 4 / step)
+        // Coarse candidate scan; the selected window is refined below.
+        // A 10-12 px stride avoids repeatedly rescanning almost identical windows.
+        val stride = max(2, 12 / step)
 
         for (cy in yStart until yEnd step stride) {
             val ya = (cy - winH / 2).coerceAtLeast(0)
@@ -272,8 +274,8 @@ object FlightController {
                 var nb = 0
                 var no = 0
 
-                for (yy in ya until yb step 2) {
-                    for (xx in xa until xb step 2) {
+                for (yy in ya until yb step 3) {
+                    for (xx in xa until xb step 3) {
                         if (red[yy][xx]) nr++
                         if (blue[yy][xx]) nb++
                         if (orange[yy][xx]) no++
