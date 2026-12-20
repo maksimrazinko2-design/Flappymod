@@ -112,13 +112,31 @@ class GameTapService : AccessibilityService() {
 
             val stroke = GestureDescription.StrokeDescription(path, 0, 45)
 
-            dispatchGesture(
+            val accepted = dispatchGesture(
                 GestureDescription.Builder()
                     .addStroke(stroke)
                     .build(),
-                null,
+                object : GestureResultCallback() {
+                    override fun onCompleted(gesture: GestureDescription?) {
+                        FlightController.lastStatus = "Касание выполнено Android"
+                        Log.i(TAG, "Tap gesture completed")
+                    }
+
+                    override fun onCancelled(gesture: GestureDescription?) {
+                        FlightController.lastStatus = "Android отменил касание · повторная попытка"
+                        Log.w(TAG, "Tap gesture was cancelled")
+                    }
+                },
                 null
             )
+
+            if (accepted) {
+                FlightController.lastStatus = "Android принял касание · выполнение"
+                Log.i(TAG, "Tap gesture accepted")
+            } else {
+                FlightController.lastStatus = "Android не принял касание · повторная попытка"
+                Log.w(TAG, "Tap gesture was rejected")
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Gesture dispatch failed", e)
             FlightController.lastStatus = "Ошибка отправки касания · автопилот ожидает"

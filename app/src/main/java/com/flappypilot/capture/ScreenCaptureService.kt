@@ -191,9 +191,10 @@ class ScreenCaptureService : Service() {
                             }
                         } catch (e: Exception) {
                             Log.e(TAG, "Frame processing failed", e)
-                            FlightController.autopilotEnabled = false
+                            // A single bad frame must not disarm the user's
+                            // autopilot. The next frame is still processed normally.
                             FlightController.lastStatus =
-                                "Ошибка обработки кадра: ${e.javaClass.simpleName}"
+                                "Сбой кадра · повторная обработка: ${e.javaClass.simpleName}"
 
                             GameTapService.instance?.updateOverlay(
                                 null,
