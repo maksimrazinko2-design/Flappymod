@@ -388,7 +388,9 @@ object FlightController {
         var chosenX = -1
         var chosenScore = -1
 
-        for (x in minX until maxX step max(1, 3 / step)) {
+        // Pipe bodies are wide; an 8 px horizontal stride is enough and avoids
+        // rescanning nearly identical columns on high-resolution phone frames.
+        for (x in minX until maxX step max(2, 8 / step)) {
             val rows = BooleanArray(sh)
 
             for (y in 0 until sh) {
