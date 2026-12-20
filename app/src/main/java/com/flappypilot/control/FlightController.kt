@@ -201,24 +201,21 @@ object FlightController {
         val sw = w / step
         val sh = h / step
         val minRun = max(12, (h * 0.075f / step).toInt())
-
+        val runs = IntArray(sw)
         val sampleRow = IntArray(w)
-        for (x in 0 until sw step 2) {
-            var run = 0
-            for (y in 0 until sh) {
-                bitmap.getPixels(sampleRow, 0, w, 0, y * step, w, 1)
+
+        // Read each sampled bitmap row once, then update all sampled columns.
+        for (y in 0 until sh) {
+            bitmap.getPixels(sampleRow, 0, w, 0, y * step, w, 1)
+            for (x in 0 until sw step 2) {
                 val c = sampleRow[x * step]
                 val r = (c ushr 16) and 255
                 val g = (c ushr 8) and 255
                 val b = c and 255
                 val pipeColor = b > 115 && g > 90 &&
                     g > r * 1.35f && b > r * 1.35f
-                if (pipeColor) {
-                    run++
-                    if (run >= minRun) return true
-                } else {
-                    run = 0
-                }
+                runs[x] = if (pipeColor) runs[x] + 1 else 0
+                if (runs[x] >= minRun) return true
             }
         }
         return false
