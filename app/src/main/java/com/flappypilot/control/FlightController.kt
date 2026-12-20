@@ -68,12 +68,27 @@ object FlightController {
         val d = detect(bitmap)
 
         if (d == null) {
-            missedFrames++
             stableFrames = 0
             confidence = 0f
             latestDetection = null
-            // A brief blurred/rotated frame must not immediately stop the autopilot.
-            // No tap is sent without a fresh, complete detection.
+
+            // Menus and post-death results have no tall gameplay pipes.
+            // Treat them as an idle state rather than a detector failure.
+            if (!hasPipeEvidence(bitmap)) {
+                missedFrames = 0
+                autopilotEnabled = false
+                prevX = Float.NaN
+                prevY = Float.NaN
+                prevTime = 0
+                lastBirdY = Float.NaN
+                lastGapY = Float.NaN
+                lastStatus = "Меню / результат · ожидание начала полёта"
+                return false
+            }
+
+            // Pipes are visible but a complete bird+gap detection is not ready.
+            // Keep checking, but never tap without a fresh complete detection.
+            missedFrames++
             if (missedFrames >= 8) {
                 autopilotEnabled = false
                 lastStatus = "8 кадров без распознавания — автопилот выключен"
@@ -165,6 +180,38 @@ object FlightController {
             }
         }
         return "${w}x${h}; светлых ${nonDark}/1536; красн. ${redLike}, син. ${blueLike}, бир. ${cyanLike}"
+    }
+
+    /**
+     * Detects tall cyan gameplay pipes independently of the bird.
+     * Menu/result buttons are cyan too, but are not long vertical pipe bodies.
+     */
+    private fun hasPipeEvidence(bitmap: Bitmap): Boolean {
+        val w = bitmap.width
+        val h = bitmap.height
+        val step = max(2, w / 360)
+        val sw = w / step
+        val sh = h / step
+        val minRun = max(12, (h * 0.075f / step).toInt())
+
+        for (x in 0 until sw step 2) {
+            var run = 0
+            for (y in 0 until sh) {
+                val c = bitmap.getPixel(x * step, y * step)
+                val r = (c ushr 16) and 255
+                val g = (c ushr 8) and 255
+                val b = c and 255
+                val pipeColor = b > 115 && g > 90 &&
+                    g > r * 1.35f && b > r * 1.35f
+                if (pipeColor) {
+                    run++
+                    if (run >= minRun) return true
+                } else {
+                    run = 0
+                }
+            }
+        }
+        return false
     }
 
     fun detect(b: Bitmap): Detection? {
