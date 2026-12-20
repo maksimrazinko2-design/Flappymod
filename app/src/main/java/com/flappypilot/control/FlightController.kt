@@ -354,11 +354,13 @@ object FlightController {
         val bodyRight = (maxBirdX + margin).coerceAtMost(bx1 - 1)
         val bodyTop = (minBirdY - margin).coerceAtLeast(by0)
         val bodyBottom = (maxBirdY + margin).coerceAtMost(by1 - 1)
+        var blueCount = 0
         for (yy in bodyTop..bodyBottom) {
             for (xx in bodyLeft..bodyRight) {
                 if (blue[yy][xx] && !(red[yy][xx] || orange[yy][xx])) {
                     sumX += xx
                     sumY += yy
+                    blueCount++
                     minBirdX = min(minBirdX, xx)
                     minBirdY = min(minBirdY, yy)
                     maxBirdX = max(maxBirdX, xx)
@@ -367,12 +369,7 @@ object FlightController {
             }
         }
 
-        val count = warmCount + (0 until sh).sumOf { yy ->
-            (0 until sw).count { xx ->
-                xx in bodyLeft..bodyRight && yy in bodyTop..bodyBottom &&
-                    blue[yy][xx] && !(red[yy][xx] || orange[yy][xx])
-            }
-        }
+        val count = warmCount + blueCount
         if (count < 7) return null
 
         val birdX = sumX.toFloat() / count * step
