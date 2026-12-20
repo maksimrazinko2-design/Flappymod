@@ -24,6 +24,7 @@ import androidx.core.app.NotificationCompat
 import com.flappypilot.accessibility.GameTapService
 import com.flappypilot.control.FlightController
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ScreenCaptureService : Service() {
 
@@ -32,6 +33,8 @@ class ScreenCaptureService : Service() {
     private var display: VirtualDisplay? = null
 
     private val worker = Executors.newSingleThreadExecutor()
+    // Keep at most one frame in flight; ImageReader has only two image buffers.
+    private val processingFrame = AtomicBoolean(false)
 
     @Volatile
     private var stopping = false
@@ -116,6 +119,13 @@ class ScreenCaptureService : Service() {
                     null
                 } ?: return@setOnImageAvailableListener
 
+                // Drop intermediate frames while analysis is busy. Holding acquired
+                // Image objects in the executor queue exhausts ImageReader's buffers.
+                if (!processingFrame.compareAndSet(false, true)) {
+                    image.close()
+                    return@setOnImageAvailableListener
+                }
+
                 try {
                     worker.execute {
                         try {
@@ -193,10 +203,12 @@ class ScreenCaptureService : Service() {
                             )
                         } finally {
                             image.close()
+                            processingFrame.set(false)
                         }
                     }
                 } catch (e: Exception) {
                     image.close()
+                    processingFrame.set(false)
                     Log.e(TAG, "Could not queue frame", e)
                 }
             }, null)
