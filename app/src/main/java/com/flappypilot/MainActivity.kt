@@ -17,28 +17,23 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import com.flappypilot.Diagnostics
+import com.flappypilot.accessibility.GameTapService
 import com.flappypilot.capture.ScreenCaptureService
 import com.flappypilot.control.FlightController
 
 class MainActivity : ComponentActivity() {
-
     private var pendingDiagnosticText: String = ""
-
     private val diagnosticExportLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
             if (uri != null) {
                 try {
-                    contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
-                        it.write(pendingDiagnosticText)
-                    }
+                    contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(pendingDiagnosticText) }
                     FlightController.lastStatus = "Диагностический файл сохранён"
                 } catch (e: Exception) {
                     FlightController.lastStatus = "Ошибка сохранения диагностики: " + e.javaClass.simpleName
                 }
             }
         }
-
 
     private val projectionLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -47,7 +42,6 @@ class MainActivity : ComponentActivity() {
                 val intent = Intent(this, ScreenCaptureService::class.java)
                     .putExtra(ScreenCaptureService.EXTRA_CODE, result.resultCode)
                     .putExtra(ScreenCaptureService.EXTRA_DATA, result.data)
-
                 ContextCompat.startForegroundService(this, intent)
             } else {
                 captureGranted = false
@@ -57,6 +51,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FlightController.loadSettings(this)
         Diagnostics.event("APP", "MainActivity opened")
         setContent { Screen() }
     }
@@ -68,10 +63,24 @@ class MainActivity : ComponentActivity() {
         var enabled by remember { mutableStateOf(FlightController.autopilotEnabled) }
         val capture = captureGranted
         var status by remember { mutableStateOf(FlightController.lastStatus) }
-
         var confidence by remember { mutableFloatStateOf(0f) }
         var birdY by remember { mutableFloatStateOf(Float.NaN) }
         var gapY by remember { mutableFloatStateOf(Float.NaN) }
+
+        var offset by remember { mutableFloatStateOf(FlightController.offsetFraction) }
+        var cooldown by remember { mutableFloatStateOf(FlightController.cooldownMs.toFloat()) }
+        var sMin by remember { mutableFloatStateOf(FlightController.capSMin.toFloat()) }
+        var sMax by remember { mutableFloatStateOf(FlightController.capSMax.toFloat()) }
+        var vMin by remember { mutableFloatStateOf(FlightController.capVMin.toFloat()) }
+        var vMax by remember { mutableFloatStateOf(FlightController.capVMax.toFloat()) }
+        var debug by remember { mutableStateOf(FlightController.debugOverlayEnabled) }
+
+        fun saveSettings() {
+            FlightController.saveSettings(
+                this@MainActivity,
+                FlightController.Settings(offset, cooldown.toLong(), sMin.toInt(), sMax.toInt(), vMin.toInt(), vMax.toInt(), debug)
+            )
+        }
 
         LaunchedEffect(Unit) {
             while (true) {
@@ -86,105 +95,82 @@ class MainActivity : ComponentActivity() {
 
         MaterialTheme {
             Column(
-                Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text("FlappyPilot", style = MaterialTheme.typography.headlineLarge)
-                Text("Экспериментальный автопилот для Flappy Bird в Telegram Mini App")
-
+                Text("Автопилот для Flappy Bird в Telegram Mini App")
                 Card {
-                    Column(
-                        Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text("Состояние", style = MaterialTheme.typography.titleMedium)
                         Text(status)
                         Text("Кадров получено: ${FlightController.framesReceived}")
                         Text("Кадр: ${FlightController.frameInfo}")
                         Text("Уверенность: ${(confidence * 100).toInt()}%")
-                        Text(
-                            "Птица Y: ${if (birdY.isFinite()) birdY.toInt() else "—"} · " +
-                            "центр прохода Y: ${if (gapY.isFinite()) gapY.toInt() else "—"}"
-                        )
+                        Text("Птица Y: ${if (birdY.isFinite()) birdY.toInt() else "—"} · цель Y: ${if (gapY.isFinite()) gapY.toInt() else "—"}")
                     }
                 }
 
                 Button(
                     onClick = {
                         if (!capture) {
-                            val manager = getSystemService(
-                                Context.MEDIA_PROJECTION_SERVICE
-                            ) as MediaProjectionManager
-
-                            projectionLauncher.launch(
-                                manager.createScreenCaptureIntent()
-                            )
+                            val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                            projectionLauncher.launch(manager.createScreenCaptureIntent())
                         } else {
-                            stopService(
-                                Intent(this@MainActivity, ScreenCaptureService::class.java)
-                            )
+                            stopService(Intent(this@MainActivity, ScreenCaptureService::class.java))
                             captureGranted = false
                             FlightController.autopilotEnabled = false
                             enabled = false
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (capture) "Остановить захват" else "1 · Разрешить захват экрана")
-                }
+                ) { Text(if (capture) "Остановить захват" else "1 · Разрешить захват экрана") }
 
                 Button(
-                    onClick = {
-                        startActivity(
-                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                        )
-                    },
+                    onClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("2 · Открыть специальные возможности")
-                }
+                ) { Text("2 · Открыть специальные возможности") }
 
-                Text(
-                    "Включи службу FlappyPilot в списке установленных служб. " +
-                    "Она нужна для отправки касаний.",
-                    style = MaterialTheme.typography.bodySmall
-                )
+                Text("Включи службу FlappyPilot в списке установленных служб. Она нужна для отправки касаний.", style = MaterialTheme.typography.bodySmall)
 
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f)) {
                         Text("Автопилот", style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            "По умолчанию выключен. Включай только после проверки распознавания.",
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                        Text("Включай после проверки распознавания.", style = MaterialTheme.typography.bodySmall)
                     }
-
                     Switch(
                         checked = enabled,
                         onCheckedChange = { requested ->
-                            val serviceReady =
-                                com.flappypilot.accessibility.GameTapService.overlayReady
                             if (requested && !captureGranted) {
                                 FlightController.lastStatus = "Сначала разреши захват экрана"
                                 enabled = false
-                            } else if (requested && !serviceReady) {
+                            } else if (requested && !GameTapService.overlayReady) {
                                 FlightController.lastStatus = "Подожди подключения службы специальных возможностей"
                                 enabled = false
                             } else {
                                 FlightController.autopilotEnabled = requested
                                 enabled = requested
-                                FlightController.lastStatus = if (requested)
-                                    "Автопилот включён · ожидание распознавания"
-                                else "Автопилот выключен пользователем"
+                                FlightController.lastStatus = if (requested) "Автопилот включён · ожидание распознавания" else "Автопилот выключен пользователем"
                             }
                         }
                     )
+                }
+
+                HorizontalDivider()
+                Text("Настройки распознавания и управления", style = MaterialTheme.typography.titleMedium)
+                Text("Смещение цели: ${"%.3f".format(offset)} × высота кадра")
+                Slider(value = offset, onValueChange = { offset = it; saveSettings() }, valueRange = -0.02f..0.08f)
+                Text("Cooldown: ${cooldown.toInt()} мс")
+                Slider(value = cooldown, onValueChange = { cooldown = it; saveSettings() }, valueRange = 60f..500f)
+                Text("Торцы · Saturation min: ${sMin.toInt()} / max: ${sMax.toInt()}")
+                Slider(value = sMin, onValueChange = { sMin = minOf(it, sMax); saveSettings() }, valueRange = 0f..255f)
+                Slider(value = sMax, onValueChange = { sMax = maxOf(it, sMin); saveSettings() }, valueRange = 40f..255f)
+                Text("Торцы · Value min: ${vMin.toInt()} / max: ${vMax.toInt()}")
+                Slider(value = vMin, onValueChange = { vMin = minOf(it, vMax); saveSettings() }, valueRange = 120f..255f)
+                Slider(value = vMax, onValueChange = { vMax = maxOf(it, vMin); saveSettings() }, valueRange = 120f..255f)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Отладочный оверлей")
+                    Switch(checked = debug, onCheckedChange = { debug = it; saveSettings() })
                 }
 
                 OutlinedButton(
@@ -194,37 +180,17 @@ class MainActivity : ComponentActivity() {
                         diagnosticExportLauncher.launch("FlappyPilot-diagnostics.txt")
                     },
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("3 · Сохранить диагностический файл")
-                }
+                ) { Text("Сохранить диагностический файл") }
 
                 OutlinedButton(
-                    onClick = {
-                        Diagnostics.reset()
-                        FlightController.lastStatus = "Диагностика очищена · готова к проверке"
-                    },
+                    onClick = { Diagnostics.reset(); FlightController.lastStatus = "Диагностика очищена · готова к проверке" },
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Начать новую диагностическую сессию")
-                }
+                ) { Text("Начать новую диагностическую сессию") }
 
-                Text(
-                    "Начни новую сессию, включи захват, открой игру и попробуй автопилот 10–20 секунд. " +
-                    "Вернись сюда и сохрани диагностический файл.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                OutlinedButton(
-                    onClick = { FlightController.reset() },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                OutlinedButton(onClick = { FlightController.reset() }, modifier = Modifier.fillMaxWidth()) {
                     Text("Сбросить отслеживание")
                 }
-
-                Text(
-                    "Детектор экспериментальный. Сначала проверь распознавание " +
-                    "без включения автопилота.",
-                    style = MaterialTheme.typography.bodySmall
-                )
+                Text("Пороги H торцов фиксированы: 86–104 OpenCV. Шапка: 0–10 и 168–179 OpenCV.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }

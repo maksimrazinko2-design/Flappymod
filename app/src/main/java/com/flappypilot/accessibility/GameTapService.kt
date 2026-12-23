@@ -1,4 +1,3 @@
-
 package com.flappypilot.accessibility
 
 import android.accessibilityservice.AccessibilityService
@@ -18,27 +17,21 @@ import com.flappypilot.Diagnostics
 import com.flappypilot.control.FlightController
 
 class GameTapService : AccessibilityService() {
-
     private var windowManager: WindowManager? = null
     private var overlay: DetectionOverlay? = null
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
-
     override fun onInterrupt() = Unit
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        overlayReady = false
-
         try {
             val wm = getSystemService(WINDOW_SERVICE) as WindowManager
             windowManager = wm
-
             val view = DetectionOverlay(this)
             view.setBackgroundColor(Color.TRANSPARENT)
             view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -48,135 +41,76 @@ class GameTapService : AccessibilityService() {
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
             )
-
             params.gravity = Gravity.TOP or Gravity.START
-
             wm.addView(view, params)
-
             overlay = view
             overlayReady = true
-
             FlightController.lastStatus = "Оверлей подключён"
-            Diagnostics.event("ACCESSIBILITY", "Service connected; overlay ready")
-            Log.i(TAG, "Accessibility overlay successfully added")
+            Diagnostics.event("ACCESSIBILITY", "Service connected; FLAG_NOT_TOUCHABLE overlay ready")
             view.update(null, 0f, "ОЖИДАНИЕ КАДРА")
         } catch (e: Exception) {
             overlayReady = false
             overlay = null
-
-            val message = "Ошибка оверлея: ${e.javaClass.simpleName}"
-            FlightController.lastStatus = message
-
+            FlightController.lastStatus = "Ошибка оверлея: ${e.javaClass.simpleName}"
+            Diagnostics.event("ERROR", "Overlay create failed: " + e.javaClass.simpleName + ": " + e.message)
             Log.e(TAG, "Could not create accessibility overlay", e)
         }
     }
 
     override fun onDestroy() {
         overlayReady = false
-
-        try {
-            overlay?.let { view ->
-                windowManager?.removeView(view)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Could not remove overlay", e)
-        }
-
+        try { overlay?.let { windowManager?.removeView(it) } }
+        catch (e: Exception) { Log.e(TAG, "Could not remove overlay", e) }
         overlay = null
         windowManager = null
-
-        if (instance === this) {
-            instance = null
-        }
-
+        if (instance === this) instance = null
+        Diagnostics.event("ACCESSIBILITY", "Service destroyed")
         super.onDestroy()
     }
 
-    fun updateOverlay(
-        detection: FlightController.Detection?,
-        confidence: Float,
-        status: String
-    ) {
+    fun updateOverlay(detection: FlightController.Detection?, confidence: Float, status: String) {
         overlay?.update(detection, confidence, status)
     }
 
     fun tap() {
         try {
             val dm = android.util.DisplayMetrics()
-
             @Suppress("DEPRECATION")
-            (getSystemService(WINDOW_SERVICE) as WindowManager)
-                .defaultDisplay.getRealMetrics(dm)
-
-            val path = Path().apply {
-                moveTo(dm.widthPixels * 0.5f, dm.heightPixels * 0.55f)
-            }
-
-            val stroke = GestureDescription.StrokeDescription(path, 0, 45)
-
+            (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(dm)
+            val path = Path().apply { moveTo(dm.widthPixels * 0.5f, dm.heightPixels * 0.55f) }
             val accepted = dispatchGesture(
                 GestureDescription.Builder()
-                    .addStroke(stroke)
+                    .addStroke(GestureDescription.StrokeDescription(path, 0, 45))
                     .build(),
                 object : GestureResultCallback() {
                     override fun onCompleted(gesture: GestureDescription?) {
                         FlightController.lastStatus = "Касание выполнено Android"
-                        Diagnostics.event("TAP", "Android completed gesture")
-                        Log.i(TAG, "Tap gesture completed")
+                        Diagnostics.event("TAP", "dispatchGesture completed")
                     }
-
                     override fun onCancelled(gesture: GestureDescription?) {
                         FlightController.lastStatus = "Android отменил касание · повторная попытка"
-                        Diagnostics.event("TAP_ERROR", "Android cancelled gesture")
-                        Log.w(TAG, "Tap gesture was cancelled")
+                        Diagnostics.event("TAP_ERROR", "dispatchGesture cancelled")
                     }
                 },
                 null
             )
-
-            if (accepted) {
-                FlightController.lastStatus = "Android принял касание · выполнение"
-                Diagnostics.event("TAP", "Android accepted gesture")
-                Log.i(TAG, "Tap gesture accepted")
-            } else {
-                FlightController.lastStatus = "Android не принял касание · повторная попытка"
-                Diagnostics.event("TAP_ERROR", "Android rejected gesture")
-                Log.w(TAG, "Tap gesture was rejected")
-            }
+            FlightController.lastStatus = if (accepted) "Android принял касание · выполнение" else "Android отклонил касание"
+            Diagnostics.event(if (accepted) "TAP" else "TAP_ERROR", "dispatchGesture accepted=$accepted")
         } catch (e: Exception) {
-            Log.e(TAG, "Gesture dispatch failed", e)
             FlightController.lastStatus = "Ошибка отправки касания · автопилот ожидает"
             Diagnostics.event("TAP_ERROR", "Gesture exception: " + e.javaClass.simpleName + ": " + e.message)
+            Log.e(TAG, "Gesture dispatch failed", e)
         }
     }
 
     private class DetectionOverlay(context: GameTapService) : View(context) {
+        @Volatile private var detection: FlightController.Detection? = null
+        @Volatile private var currentConfidence = 0f
+        @Volatile private var currentStatus = "ОЖИДАНИЕ КАДРА"
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 4f }
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; textSize = 27f; color = Color.WHITE }
 
-        @Volatile
-        private var detection: FlightController.Detection? = null
-
-        @Volatile
-        private var currentConfidence = 0f
-
-        @Volatile
-        private var currentStatus = "ОЖИДАНИЕ КАДРА"
-
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 5f
-        }
-
-        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            textSize = 30f
-            color = Color.WHITE
-        }
-
-        fun update(
-            newDetection: FlightController.Detection?,
-            confidence: Float,
-            status: String
-        ) {
+        fun update(newDetection: FlightController.Detection?, confidence: Float, status: String) {
             post {
                 detection = newDetection
                 currentConfidence = confidence
@@ -187,90 +121,38 @@ class GameTapService : AccessibilityService() {
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-
+            if (!FlightController.debugOverlayEnabled) return
             val d = detection
-
             if (d != null) {
-                // Синяя рамка — птица.
-                paint.color = Color.BLUE
-                canvas.drawRect(
-                    d.birdLeft,
-                    d.birdTop,
-                    d.birdRight,
-                    d.birdBottom,
-                    paint
-                )
-
-                // Зелёные рамки — верхняя и нижняя трубы.
-                paint.color = Color.GREEN
-
-                canvas.drawRect(
-                    d.pipeLeft,
-                    d.upperPipeTop,
-                    d.pipeRight,
-                    d.upperPipeBottom,
-                    paint
-                )
-
-                canvas.drawRect(
-                    d.pipeLeft,
-                    d.lowerPipeTop,
-                    d.pipeRight,
-                    d.lowerPipeBottom,
-                    paint
-                )
-
-                // Жёлтая линия — центр прохода.
+                paint.color = Color.RED
+                canvas.drawRect(rect(d.birdBox), paint)
+                paint.color = Color.CYAN
+                canvas.drawRect(rect(d.upperCap), paint)
+                canvas.drawRect(rect(d.lowerCap), paint)
                 paint.color = Color.YELLOW
-                canvas.drawLine(
-                    d.pipeLeft,
-                    d.gapY,
-                    d.pipeRight,
-                    d.gapY,
-                    paint
-                )
-            }
-
-            // Диагностическая панель отображается даже без распознавания.
-            paint.style = Paint.Style.FILL
-            paint.color = Color.argb(210, 0, 0, 0)
-
-            canvas.drawRoundRect(
-                RectF(16f, 50f, width - 16f, 145f),
-                12f,
-                12f,
-                paint
-            )
-
-            textPaint.color = if (d == null) Color.RED else Color.GREEN
-
-            val firstLine = if (d == null) {
-                "НЕТ РАСПОЗНАВАНИЯ"
+                canvas.drawLine(0f, d.targetY, width.toFloat(), d.targetY, paint)
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(190, 0, 0, 0)
+                canvas.drawRoundRect(RectF(12f, 42f, width - 12f, 126f), 10f, 10f, paint)
+                textPaint.color = Color.WHITE
+                canvas.drawText("birdY=${d.birdY.toInt()} targetY=${d.targetY.toInt()} · ${(currentConfidence * 100).toInt()}%", 25f, 78f, textPaint)
+                canvas.drawText(currentStatus.take(48), 25f, 111f, textPaint)
+                paint.style = Paint.Style.STROKE
             } else {
-                "РАСПОЗНАНО · ${(currentConfidence * 100).toInt()}%"
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(190, 0, 0, 0)
+                canvas.drawRoundRect(RectF(12f, 42f, width - 12f, 96f), 10f, 10f, paint)
+                textPaint.color = Color.WHITE
+                canvas.drawText(currentStatus.take(48), 25f, 78f, textPaint)
             }
-
-            canvas.drawText(firstLine, 30f, 87f, textPaint)
-
-            textPaint.color = Color.WHITE
-            canvas.drawText(
-                currentStatus.take(42),
-                30f,
-                125f,
-                textPaint
-            )
-
-            paint.style = Paint.Style.STROKE
         }
+
+        private fun rect(box: FlightController.Box) = RectF(box.left, box.top, box.right, box.bottom)
     }
 
     companion object {
         private const val TAG = "FlappyPilotOverlay"
-
-        @Volatile
-        var instance: GameTapService? = null
-
-        @Volatile
-        var overlayReady: Boolean = false
+        @Volatile var instance: GameTapService? = null
+        @Volatile var overlayReady = false
     }
 }
