@@ -107,15 +107,22 @@ class GameTapService : AccessibilityService() {
         @Volatile private var detection: FlightController.Detection? = null
         @Volatile private var currentConfidence = 0f
         @Volatile private var currentStatus = "ОЖИДАНИЕ КАДРА"
+        private val updatePosted = java.util.concurrent.atomic.AtomicBoolean(false)
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 4f }
         private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; textSize = 27f; color = Color.WHITE }
 
         fun update(newDetection: FlightController.Detection?, confidence: Float, status: String) {
-            post {
-                detection = newDetection
-                currentConfidence = confidence
-                currentStatus = status
-                invalidate()
+            // Publish the newest frame immediately; enqueue at most one UI refresh.
+            // This prevents a backlog of stale overlay updates when detection is slower
+            // than the screen refresh rate.
+            detection = newDetection
+            currentConfidence = confidence
+            currentStatus = status
+            if (updatePosted.compareAndSet(false, true)) {
+                post {
+                    updatePosted.set(false)
+                    invalidate()
+                }
             }
         }
 
