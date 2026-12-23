@@ -18,7 +18,5 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-    // OpenCV Android SDK dependency is included for the next detector iteration.
-    implementation("org.opencv:opencv:4.10.0")
     testImplementation("junit:junit:4.13.2")
 }

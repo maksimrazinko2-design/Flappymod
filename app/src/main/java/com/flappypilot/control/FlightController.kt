@@ -162,7 +162,7 @@ object FlightController {
         if (width < 240 || height < 400) return null
 
         // Sampling at <= 1.5 px on typical phone captures preserves the small pixel-art hat.
-        val scale = max(1, width / 720)
+        val scale = max(2, width / 540)
         val gw = (width + scale - 1) / scale
         val gh = (height + scale - 1) / scale
         val pixels = IntArray(width * height)
