@@ -165,11 +165,12 @@ object FlightController {
         if (width < 240 || height < 400) return null
 
         // Sampling at <= 1.5 px on typical phone captures preserves the small pixel-art hat.
-        val scale = max(2, width / 540)
+        val scale = max(3, (width + 359) / 360)
         val gw = (width + scale - 1) / scale
         val gh = (height + scale - 1) / scale
-        val pixels = IntArray(width * height)
-        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        // Read only sampled rows. A full-resolution frame-sized IntArray caused
+        // avoidable allocation and memory-bandwidth pressure on mid-range phones.
+        val rowPixels = IntArray(width)
         val hsv = FloatArray(3)
         val redMask = BooleanArray(gw * gh)
         val cyanMask = BooleanArray(gw * gh)
@@ -184,9 +185,10 @@ object FlightController {
 
         for (gy in 0 until gh) {
             val y = min(height - 1, gy * scale)
+            bitmap.getPixels(rowPixels, 0, width, 0, y, width, 1)
             for (gx in 0 until gw) {
                 val x = min(width - 1, gx * scale)
-                val color = pixels[y * width + x]
+                val color = rowPixels[x]
                 Color.RGBToHSV(Color.red(color), Color.green(color), Color.blue(color), hsv)
                 val hue = hsv[0]
                 val sat = hsv[1]
