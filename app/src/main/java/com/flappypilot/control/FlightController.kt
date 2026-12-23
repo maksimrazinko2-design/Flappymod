@@ -28,7 +28,10 @@ object FlightController {
 
     private var lastTapAt = 0L
 
-    data class Box(val left: Float, val top: Float, val right: Float, val bottom: Float)
+    data class Box(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+        val width: Float get() = right - left
+        val height: Float get() = bottom - top
+    }
     data class Detection(
         val birdX: Float,
         val birdY: Float,
