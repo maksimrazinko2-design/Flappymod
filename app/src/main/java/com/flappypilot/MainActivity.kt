@@ -38,13 +38,11 @@ class MainActivity : ComponentActivity() {
     private val projectionLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-                captureGranted = true
                 val intent = Intent(this, ScreenCaptureService::class.java)
                     .putExtra(ScreenCaptureService.EXTRA_CODE, result.resultCode)
                     .putExtra(ScreenCaptureService.EXTRA_DATA, result.data)
                 ContextCompat.startForegroundService(this, intent)
             } else {
-                captureGranted = false
                 FlightController.lastStatus = "Разрешение захвата не получено"
             }
         }
@@ -56,12 +54,11 @@ class MainActivity : ComponentActivity() {
         setContent { Screen() }
     }
 
-    private var captureGranted by mutableStateOf(false)
 
     @Composable
     private fun Screen() {
         var enabled by remember { mutableStateOf(FlightController.autopilotEnabled) }
-        val capture = captureGranted
+        var capture by remember { mutableStateOf(ScreenCaptureService.isRunning) }
         var status by remember { mutableStateOf(FlightController.lastStatus) }
         var confidence by remember { mutableFloatStateOf(0f) }
         var birdY by remember { mutableFloatStateOf(Float.NaN) }
@@ -84,6 +81,7 @@ class MainActivity : ComponentActivity() {
 
         LaunchedEffect(Unit) {
             while (true) {
+                capture = ScreenCaptureService.isRunning
                 enabled = FlightController.autopilotEnabled
                 status = FlightController.lastStatus
                 confidence = FlightController.confidence
@@ -99,7 +97,7 @@ class MainActivity : ComponentActivity() {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text("FlappyPilot", style = MaterialTheme.typography.headlineLarge)
-                Text("Автопилот для Flappy Bird в Telegram Mini App")
+                Text("Экспериментальный прототип · требует проверки на устройстве")
                 Card {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text("Состояние", style = MaterialTheme.typography.titleMedium)
@@ -107,7 +105,8 @@ class MainActivity : ComponentActivity() {
                         Text("Кадров получено: ${FlightController.framesReceived}")
                         Text("Кадр: ${FlightController.frameInfo}")
                         Text("Уверенность: ${(confidence * 100).toInt()}%")
-                        Text("Птица Y: ${if (birdY.isFinite()) birdY.toInt() else "—"} · цель Y: ${if (gapY.isFinite()) gapY.toInt() else "—"}")
+                        Text("Низ шапки + 1,7%: ${if (birdY.isFinite()) birdY.toInt() else "—"} · цель Y: ${if (gapY.isFinite()) gapY.toInt() else "—"}")
+                        Text(Diagnostics.uiMetrics(), style = MaterialTheme.typography.bodySmall)
                     }
                 }
 
@@ -117,9 +116,8 @@ class MainActivity : ComponentActivity() {
                             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                             projectionLauncher.launch(manager.createScreenCaptureIntent())
                         } else {
+                            FlightController.stopAutopilot("Захват остановлен пользователем")
                             stopService(Intent(this@MainActivity, ScreenCaptureService::class.java))
-                            captureGranted = false
-                            FlightController.autopilotEnabled = false
                             enabled = false
                         }
                     },
@@ -141,14 +139,15 @@ class MainActivity : ComponentActivity() {
                     Switch(
                         checked = enabled,
                         onCheckedChange = { requested ->
-                            if (requested && !captureGranted) {
+                            if (requested && !ScreenCaptureService.isRunning) {
                                 FlightController.lastStatus = "Сначала разреши захват экрана"
                                 enabled = false
                             } else if (requested && !GameTapService.overlayReady) {
                                 FlightController.lastStatus = "Подожди подключения службы специальных возможностей"
                                 enabled = false
                             } else {
-                                FlightController.autopilotEnabled = requested
+                                FlightController.updateAutopilotState(requested)
+                                if (requested) GameTapService.instance?.updateOverlay(null, 0f, "Оверлей скрыт во время автопилота")
                                 enabled = requested
                                 FlightController.lastStatus = if (requested) "Автопилот включён · ожидание распознавания" else "Автопилот выключен пользователем"
                             }
@@ -159,17 +158,17 @@ class MainActivity : ComponentActivity() {
                 HorizontalDivider()
                 Text("Настройки распознавания и управления", style = MaterialTheme.typography.titleMedium)
                 Text("Смещение цели: ${"%.3f".format(offset)} × высота кадра")
-                Slider(value = offset, onValueChange = { offset = it; saveSettings() }, valueRange = -0.02f..0.08f)
+                Slider(value = offset, onValueChange = { offset = it; saveSettings() }, valueRange = -0.08f..0.12f)
                 Text("Cooldown: ${cooldown.toInt()} мс")
-                Slider(value = cooldown, onValueChange = { cooldown = it; saveSettings() }, valueRange = 60f..500f)
+                Slider(value = cooldown, onValueChange = { cooldown = it; saveSettings() }, valueRange = 60f..1000f)
                 Text("Торцы · Saturation min: ${sMin.toInt()} / max: ${sMax.toInt()}")
-                Slider(value = sMin, onValueChange = { sMin = minOf(it, sMax); saveSettings() }, valueRange = 0f..255f)
-                Slider(value = sMax, onValueChange = { sMax = maxOf(it, sMin); saveSettings() }, valueRange = 40f..255f)
+                Slider(value = sMin, onValueChange = { sMin = minOf(it, sMax); saveSettings() }, valueRange = 0f..254f)
+                Slider(value = sMax, onValueChange = { sMax = maxOf(it, sMin); saveSettings() }, valueRange = 0f..254f)
                 Text("Торцы · Value min: ${vMin.toInt()} / max: ${vMax.toInt()}")
-                Slider(value = vMin, onValueChange = { vMin = minOf(it, vMax); saveSettings() }, valueRange = 120f..255f)
-                Slider(value = vMax, onValueChange = { vMax = maxOf(it, vMin); saveSettings() }, valueRange = 120f..255f)
+                Slider(value = vMin, onValueChange = { vMin = minOf(it, vMax); saveSettings() }, valueRange = 0f..255f)
+                Slider(value = vMax, onValueChange = { vMax = maxOf(it, vMin); saveSettings() }, valueRange = 0f..255f)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Отладочный оверлей")
+                    Text("Оверлей (тест захвата; при автопилоте скрывается)")
                     Switch(checked = debug, onCheckedChange = { debug = it; saveSettings() })
                 }
 
@@ -190,7 +189,7 @@ class MainActivity : ComponentActivity() {
                 OutlinedButton(onClick = { FlightController.reset() }, modifier = Modifier.fillMaxWidth()) {
                     Text("Сбросить отслеживание")
                 }
-                Text("Пороги H торцов фиксированы: 86–104 OpenCV. Шапка: 0–10 и 168–179 OpenCV.", style = MaterialTheme.typography.bodySmall)
+                Text("HSV: шапка 0–20° и 336–360°; торцы 172–208°. Геометрия пока задана долями всего кадра, игровое поле автоматически не калибруется. Оверлей можно включить только для сравнения кадров при выключенном автопилоте.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }

@@ -8,7 +8,12 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RectF
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import java.util.concurrent.atomic.AtomicLong
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -19,6 +24,9 @@ import com.flappypilot.control.FlightController
 class GameTapService : AccessibilityService() {
     private var windowManager: WindowManager? = null
     private var overlay: DetectionOverlay? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    // 0 means no gesture in flight; otherwise the dispatch time in elapsedRealtime milliseconds.
+    private val gestureInFlightSinceMs = AtomicLong(0L)
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
@@ -57,7 +65,17 @@ class GameTapService : AccessibilityService() {
         }
     }
 
+    override fun onUnbind(intent: Intent?): Boolean {
+        stopAutopilotIfRunning("Служба специальных возможностей отключена · автопилот выключен")
+        return super.onUnbind(intent)
+    }
+
+    private fun stopAutopilotIfRunning(reason: String) {
+        if (FlightController.autopilotEnabled) FlightController.stopAutopilot(reason)
+    }
+
     override fun onDestroy() {
+        stopAutopilotIfRunning("Служба специальных возможностей остановлена")
         overlayReady = false
         try { overlay?.let { windowManager?.removeView(it) } }
         catch (e: Exception) { Log.e(TAG, "Could not remove overlay", e) }
@@ -72,34 +90,63 @@ class GameTapService : AccessibilityService() {
         overlay?.update(detection, confidence, status)
     }
 
-    fun tap() {
-        try {
-            val dm = android.util.DisplayMetrics()
-            @Suppress("DEPRECATION")
-            (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(dm)
-            val path = Path().apply { moveTo(dm.widthPixels * 0.5f, dm.heightPixels * 0.55f) }
-            val accepted = dispatchGesture(
-                GestureDescription.Builder()
-                    .addStroke(GestureDescription.StrokeDescription(path, 0, 45))
-                    .build(),
-                object : GestureResultCallback() {
-                    override fun onCompleted(gesture: GestureDescription?) {
-                        FlightController.lastStatus = "Касание выполнено Android"
-                        Diagnostics.event("TAP", "dispatchGesture completed")
-                    }
-                    override fun onCancelled(gesture: GestureDescription?) {
-                        FlightController.lastStatus = "Android отменил касание · повторная попытка"
-                        Diagnostics.event("TAP_ERROR", "dispatchGesture cancelled")
-                    }
-                },
-                null
-            )
-            FlightController.lastStatus = if (accepted) "Android принял касание · выполнение" else "Android отклонил касание"
-            Diagnostics.event(if (accepted) "TAP" else "TAP_ERROR", "dispatchGesture accepted=$accepted")
-        } catch (e: Exception) {
-            FlightController.lastStatus = "Ошибка отправки касания · автопилот ожидает"
-            Diagnostics.event("TAP_ERROR", "Gesture exception: " + e.javaClass.simpleName + ": " + e.message)
-            Log.e(TAG, "Gesture dispatch failed", e)
+    fun tap(captureTimestampNanos: Long) {
+        // dispatchGesture is marshalled to the service main thread; the frame timestamp
+        // is retained so the measured frame-to-gesture latency includes this queueing.
+        mainHandler.post {
+            // The decision was made on a frame earlier; the user may have switched autopilot off since then.
+            if (!FlightController.autopilotEnabled) {
+                Diagnostics.event("TAP_SKIPPED", "autopilot disabled before dispatch")
+                return@post
+            }
+            val nowMs = SystemClock.elapsedRealtime()
+            val busySince = gestureInFlightSinceMs.get()
+            if (busySince != 0L && nowMs - busySince < GESTURE_IN_FLIGHT_TIMEOUT_MS) {
+                Diagnostics.event("TAP_SKIPPED", "previous gesture still in flight")
+                FlightController.onGestureCancelled()
+                return@post
+            }
+            gestureInFlightSinceMs.set(nowMs)
+            val dispatchAt = SystemClock.elapsedRealtimeNanos()
+            val frameToGestureMs = ((dispatchAt - captureTimestampNanos).coerceAtLeast(0L) / 1_000_000L)
+            Diagnostics.recordGestureDispatch(frameToGestureMs)
+            try {
+                val dm = android.util.DisplayMetrics()
+                @Suppress("DEPRECATION")
+                (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(dm)
+                val path = Path().apply { moveTo(dm.widthPixels * 0.5f, dm.heightPixels * 0.55f) }
+                val accepted = dispatchGesture(
+                    GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 45)).build(),
+                    object : GestureResultCallback() {
+                        override fun onCompleted(gesture: GestureDescription?) {
+                            val duration = (SystemClock.elapsedRealtimeNanos() - dispatchAt) / 1_000_000L
+                            gestureInFlightSinceMs.set(0L)
+                            Diagnostics.recordGestureResult(true, duration)
+                            FlightController.lastStatus = "Касание выполнено Android"
+                        }
+                        override fun onCancelled(gesture: GestureDescription?) {
+                            val duration = (SystemClock.elapsedRealtimeNanos() - dispatchAt) / 1_000_000L
+                            gestureInFlightSinceMs.set(0L)
+                            Diagnostics.recordGestureResult(false, duration)
+                            FlightController.onGestureCancelled()
+                            FlightController.lastStatus = "Android отменил касание · повтор ограничен cooldown"
+                        }
+                    }, null
+                )
+                FlightController.lastStatus = if (accepted) "Android принял касание · выполнение" else "Android отклонил касание"
+                if (!accepted) {
+                    gestureInFlightSinceMs.set(0L)
+                    Diagnostics.recordGestureRejected("dispatchGesture returned false")
+                }
+                Diagnostics.event(if (accepted) "TAP" else "TAP_ERROR", "dispatchGesture accepted=$accepted")
+                if (!accepted) FlightController.stopAutopilot("Android отклонил касание")
+            } catch (e: Exception) {
+                gestureInFlightSinceMs.set(0L)
+                Diagnostics.recordGestureRejected("dispatchGesture exception: ${e.javaClass.simpleName}")
+                FlightController.stopAutopilot("Ошибка отправки касания: ${e.javaClass.simpleName}")
+                Diagnostics.event("TAP_ERROR", "Gesture exception: ${e.javaClass.simpleName}: ${e.message}")
+                Log.e(TAG, "Gesture dispatch failed", e)
+            }
         }
     }
 
@@ -128,21 +175,25 @@ class GameTapService : AccessibilityService() {
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            if (!FlightController.debugOverlayEnabled) return
+            // Accessibility overlays may be mirrored by MediaProjection. Never draw during live autopilot.
+            if (!FlightController.debugOverlayEnabled || FlightController.autopilotEnabled) return
             val d = detection
             if (d != null) {
+                canvas.save()
+                canvas.scale(FlightController.overlayScale, FlightController.overlayScale)
                 paint.color = Color.RED
                 canvas.drawRect(rect(d.birdBox), paint)
                 paint.color = Color.CYAN
                 canvas.drawRect(rect(d.upperCap), paint)
                 canvas.drawRect(rect(d.lowerCap), paint)
                 paint.color = Color.YELLOW
-                canvas.drawLine(0f, d.targetY, width.toFloat(), d.targetY, paint)
+                canvas.drawLine(0f, d.targetY, width / FlightController.overlayScale, d.targetY, paint)
+                canvas.restore()
                 paint.style = Paint.Style.FILL
                 paint.color = Color.argb(190, 0, 0, 0)
                 canvas.drawRoundRect(RectF(12f, 42f, width - 12f, 126f), 10f, 10f, paint)
                 textPaint.color = Color.WHITE
-                canvas.drawText("birdY=${d.birdY.toInt()} targetY=${d.targetY.toInt()} · ${(currentConfidence * 100).toInt()}%", 25f, 78f, textPaint)
+                canvas.drawText("hatBaseY=${d.birdReferenceY.toInt()} targetY=${d.targetY.toInt()} · ${(currentConfidence * 100).toInt()}%", 25f, 78f, textPaint)
                 canvas.drawText(currentStatus.take(48), 25f, 111f, textPaint)
                 paint.style = Paint.Style.STROKE
             } else {
@@ -161,5 +212,6 @@ class GameTapService : AccessibilityService() {
         private const val TAG = "FlappyPilotOverlay"
         @Volatile var instance: GameTapService? = null
         @Volatile var overlayReady = false
+        private const val GESTURE_IN_FLIGHT_TIMEOUT_MS = 300L
     }
 }

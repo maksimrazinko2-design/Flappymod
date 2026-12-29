@@ -8,11 +8,10 @@ workflows:
       vars:
         PACKAGE_NAME: "com.flappypilot"
     scripts:
+      - name: Run JVM unit tests
+        script: gradle :app:testDebugUnitTest --no-daemon
       - name: Build debug APK
-        script: |
-          chmod +x ./gradlew || true
-          gradle --version
-          gradle :app:assembleDebug --no-daemon
+        script: gradle :app:assembleDebug --no-daemon
     artifacts:
       - app/build/outputs/**/*.apk
       - app/build/outputs/**/mapping.txt

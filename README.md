@@ -1,34 +1,50 @@
-# FlappyPilot 0.2 — Android / Codemagic
+# FlappyPilot 0.3 — экспериментальный Android-прототип
 
-This is an experimental on-device Flappy Bird autopilot prototype for Android 8.0+ (tested target: Android 15 / Galaxy A17 class devices).
+FlappyPilot — экспериментальный прототип захвата экрана и автоматизированных касаний для Flappy Bird-подобной игры в Telegram Mini App. **Успешное прохождение игры не заявляется и не подтверждено.** Реальное качество распознавания, задержка и поведение управления должны быть измерены на целевом телефоне и конкретном скине.
 
-## What is implemented
-- MediaProjection foreground service for screen capture.
-- Frame detector tuned to the supplied winter Telegram game skin: red Santa hat + blue bird + orange beak, paired cyan/blue pipe runs.
-- Basic gap tracking and descending-trajectory heuristic.
-- AccessibilityService gesture dispatch for taps.
-- Autopilot is OFF by default and can only be enabled after capture is running and the accessibility service is enabled.
-- Fail-closed behavior when detection is lost or the capture service stops.
-- Codemagic workflow to build a debug APK.
+## Что реализовано в основной версии
 
-## Important limitations
-This is **not a validated game-playing bot**. The detector is a hand-tuned pixel/shape heuristic, not a trained detector. The detector requires both a bird candidate and two pipe-body runs with a plausible gap; it rejects frames without both. It has been inspected against representative frames from the supplied 20.46-second recording, but has not been run on-device. Telegram mini-app rendering, skins, ads, screen scaling, overlays, and different Flappy Bird clones can cause false detections. No automated frame-by-frame accuracy benchmark or device/gameplay test has been performed on a Samsung Galaxy A17 4G. Do not assume it will survive a run. Autopilot must be validated in a disposable/test game session. It does not automate Telegram navigation or bypass game protections.
+- MediaProjection foreground service и ImageReader.
+- Захват в половинном разрешении по ширине и высоте с сохранением пропорций (примерно в 4 раза меньше пикселей).
+- Чтение RGBA plane напрямую с учётом `rowStride` и `pixelStride`; Bitmap на каждом кадре не создаётся.
+- Очередь обработки с одним активным кадром и одним заменяемым ожидающим кадром: если поступают новые изображения, ожидающим остаётся самое свежее.
+- Отбрасывание кадра старше 120 мс. `Image.timestamp` калибруется в домен `elapsedRealtime` через `System.nanoTime`; при неправдоподобном смещении используется время прихода callback `ImageReader`, а режим фиксируется в диагностике.
+- JVM-совместимый пиксельный детектор `PixelDetector`: красная шапка птицы и горизонтальные голубые торцы труб. Проверка цвета выполняется целочисленно, без OpenCV и `RGBToHSV`.
+- При наличии одного торца допускается восстановление второго по последнему проёму в течение 600 мс; после истечения памяти кадр считается промахом.
+- Оценка вертикальной скорости со сглаживанием, прогноз на измеряемую задержку, гистерезис и блокировка повторного касания до движения вверх или тайм-аута.
+- Четыре последовательных промаха детекции отключают автопилот. Короткие промахи могут обрабатываться экстраполяцией не более 120 мс.
+- Автопилот по умолчанию выключен; выключается при остановке захвата и ошибках конвейера.
+- AccessibilityService отправляет жесты; диагностируются момент вызова и callback завершения/отмены.
+- Отладочный оверлей по умолчанию выключен и скрывается при включённом автопилоте. Его можно временно включить при выключенном автопилоте для проверки влияния на захват.
 
-OpenCV 4.10.0 is included as a dependency for the next detector iteration; current frame detector uses Android Bitmap pixel sampling so the APK does not depend on OpenCV native initialization.
+## Ограничения детектора
 
-## Build with Codemagic
-1. Push this folder to a GitHub repository (repository root must contain `codemagic.yaml`).
-2. In Codemagic, add the repository and select workflow `android-apk`.
-3. Start the build; download `app-debug.apk` from Artifacts.
+- Шапка ищется в левых 30% полного кадра и по вертикали 19–90%; торцы — в правой части кадра. Эти доли пока относятся **ко всему захваченному экрану**, а не к автоматически найденному игровому полю. Статус-бар и интерфейс Telegram могут смещать область.
+- Шапка определяется только по красным пикселям (HSV hue 0–20° и 336–360°, saturation не ниже 140/255, value не ниже 120/255). Синее тело и оранжевый клюв не проверяются.
+- Торцы определяются по hue 172–208° и настраиваемым saturation/value; верхняя граница saturation ограничена 254/255, чтобы чистый cyan оверлея (255/255) не проходил эту маску. Это горизонтальные цветовые компоненты, а не вертикальные полосы труб.
+- Выборка использует шаг примерно 2 px по половинному кадру (около 270 колонок при ширине захвата 540 px). Половинное разрешение ускоряет обработку, но может потерять мелкие детали; это требует проверки на записи с реальной игры.
+- При одном торце второй геометрически восстанавливается по недавнему проёму, а не распознаётся независимо.
+- Точка касания фиксирована: 50% ширины и 55% высоты реального экрана. В некоторых состояниях игры там могут находиться элементы интерфейса.
+- Безопасный коридор ограничивает касания 12% отступом от верхней и нижней границ проёма. Скорость, пороги и эвристики не откалиброваны на разных скинах. Confidence — эвристическая оценка, не вероятность.
 
-The workflow uses Codemagic Linux with JDK 17 and the preinstalled Gradle command. Gradle 8.9 is pinned by the project configuration target; Codemagic resolves Android Gradle Plugin 8.7.3 from Maven repositories.
+## Сборка
 
-## Install / first run
-- Install APK and open FlappyPilot.
-- Tap **1 · Разрешить захват экрана**, approve Android screen-capture prompt.
-- Tap **2 · Открыть специальные возможности**, enable FlappyPilot service.
-- Open Telegram and start the Flappy Bird mini app.
-- Only after visual detection is stable, enable Autopilot.
-- Stop capture or switch app to stop; Autopilot switches off if capture is lost.
+Требования: JDK 17, Gradle 8.9, Android SDK Platform 35. Версии проекта: AGP 8.7.3, Kotlin 2.0.21, Compose BOM 2024.12.01, `minSdk 26`, `targetSdk 35`. Плагин Compose для Kotlin 2.0.21 подключён явно.
 
-Android may display an ongoing screen-sharing notification while capture is active. The app does not silently capture the screen.
+```bash
+./gradlew :app:testDebugUnitTest
+./gradlew :app:assembleDebug
+```
+
+В архиве отсутствует стандартный `gradle-wrapper.jar`. Поэтому `gradlew` не скачивает исполняемый архив и требует отдельно установленный Gradle 8.9 в `PATH` (проверяет версию перед запуском). Это намеренно исключает проверку контрольной суммы, полученной с того же сервера, что и бинарник. GitHub Actions workflow использует Gradle 8.9 и JDK 17. Сборка и тесты должны считаться пройденными только после фактического запуска этих команд в окружении с Android SDK.
+
+## Проверка на устройстве
+
+1. Запустить приложение и разрешить захват экрана.
+2. Включить AccessibilityService FlappyPilot.
+3. Оставить автопилот выключенным на 30–60 секунд; проверить стабильность `hatBaseY`, проёма и долю промахов.
+4. Экспортировать диагностику. Для задержки собрать не менее 60–100 жестов и оценить медиану и p90 `Frame -> gesture`, `Gesture -> callback`, а также p90 детекции.
+5. Проверить оверлей: при выключенном автопилоте сделать два одинаковых фрагмента записи — с оверлеем OFF и ON; сравнить координаты и промахи. При автопилоте оверлей должен быть скрыт.
+6. Автопилот проверять только в тестовой сессии, начиная с выключенного состояния. Отключение после четырёх промахов обязательно проверить намеренно.
+
+Пока нет опубликованных замеров на Samsung Galaxy A17 4G или гарантии прохождения игры. Проект — инструмент для экспериментов и сбора измерений.

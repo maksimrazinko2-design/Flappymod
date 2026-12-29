@@ -1,13 +1,24 @@
-# Detector update — winter Telegram mini-app skin
+# Детектор FlappyPilot — основная версия
 
-## Visual cues used
-- Bird candidate: co-occurring Santa-hat red, blue body, and orange beak pixels in the left 36% of the playfield. Blue pixels alone are not sufficient.
-- Pipe candidate: bright saturated cyan/blue pixels forming two long vertical runs in the same column, with a plausible vertical gap between them.
-- A candidate is rejected unless both the bird and a paired pipe gap are found in the same frame.
-- If a frame is rejected, the autopilot is switched OFF (fail-closed); it does not keep issuing taps while blind.
+## Фактически используемые признаки
 
-## Supplied recording review
-The supplied 20.46 s recording was sampled visually. At about 2 s the bird is visible before a pipe enters; around 3 s the bird and a paired cyan pipe are both visible. Later frames include a result screen, which should not qualify because it has no paired pipe gap. This is a visual review, not a measured detector-accuracy test.
+- Птица: крупнейшая 8-связная компонента красной шапки в левых 30% кадра и вертикальном диапазоне 19–90%. Цветовой фильтр: hue 0–20° или 336–360°, saturation не ниже 140/255, value не ниже 120/255.
+- Координата птицы в контроллере названа `birdReferenceY` и вычисляется как нижняя граница красной шапки + 1,7% высоты кадра. Это прокси-позиция, а не центр птицы; синее тело и оранжевый клюв не анализируются.
+- Трубы: горизонтальные голубые компоненты в правых 70% кадра, шириной не менее 13% кадра и отношением ширины к высоте больше 2,2. Hue 172–208°, saturation/value — настройки пользователя; saturation max ограничен 254/255, чтобы чистый cyan оверлея не проходил фильтр.
+- При двух подходящих торцах вычисляется середина проёма. При одном торце допускается временное восстановление второго по последнему известному проёму (не старше 600 мс). Без подходящей памяти детекция считается промахом.
 
-## Limitations
-This is a hand-tuned pixel heuristic, not a trained object detector. It can miss objects under animation, scaling, overlays, or different game states, and may confuse decorative pixels. It has not been run on the Samsung Galaxy A17 4G. Autopilot remains OFF by default and should only be tested in a disposable session after confirming stable recognition. No claim of successful autonomous play is made.
+## Реализация
+
+`PixelDetector.kt` — чистая Kotlin-функция без Android-зависимостей; вход — `IntArray` ARGB и размеры кадра. HSV-проверки выполнены целочисленно/арифметически, `Color.RGBToHSV` и OpenCV не используются. Цветовые маски ограничены областями поиска.
+
+Геометрия пока задаётся долями всего кадра: границы игрового поля не калибруются. При ширине захвата около 540 px шаг выборки составляет 2 px, то есть примерно 270 ячеек по ширине; на небольших деталях возможны промахи. Входное изображение захватывается в половинном разрешении.
+
+## Управление
+
+`FlightControlPolicy.kt` оценивает вертикальную скорость по timestamp кадра, сглаживает её и прогнозирует положение на оценённую задержку конвейера. Касание не повторяется на каждом кадре ниже цели: действует гистерезис, блокировка повторного касания и минимальный cooldown. Вокруг проёма задана безопасная зона с отступом 12% высоты проёма от каждого края. Выше неё касание запрещено (подъём вытолкнул бы птицу из проёма); ниже неё касание, наоборот, обязательно, иначе птица упадёт. После четырёх последовательных промахов автопилот выключается; первые короткие промахи допускают ограниченную экстраполяцию.
+
+Эти правила — эвристики, а не доказательство успешного управления. Пороговые значения требуют проверки на реальных кадрах и на каждом игровом скине.
+
+## Синтетические JVM-тесты
+
+Тесты в `app/src/test/java/com/flappypilot/control/` создают искусственные ARGB-кадры и проверяют обнаружение шапки/проёма, отсутствие птицы, единственный торец и политику касаний/промахов. Архив не содержит набора реальных кадров для регрессионных тестов. Экспорт Diagnostics содержит временные метрики и события, но не сохраняет пиксели. Для набора кадров: включить системную запись экрана Android во время тестовой игры с автопилотом OFF и оверлеем OFF; извлечь PNG-кадры из видео (например, `ffmpeg -i capture.mp4 -vf fps=5 frames/frame-%04d.png`); указать для каждого ожидаемые координаты птицы и торцов и добавить PNG в `app/src/test/resources/frames/`. Альтернатива — сделать скриншоты игры и положить их туда вручную.
