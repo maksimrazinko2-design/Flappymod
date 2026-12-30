@@ -8,9 +8,10 @@ on:
 permissions:
   contents: read
 
+# Do not cancel an active build when another run is queued.
 concurrency:
   group: flappypilot-android-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -27,22 +28,20 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Do not request the removed legacy SDK package "tools".
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-
-      - name: Install required Android SDK packages
-        shell: bash
-        run: |
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-
+      # GitHub-hosted Ubuntu runners already include the Android SDK.
+      # Avoid android-actions/setup-android here: its package setup previously
+      # attempted to install the obsolete SDK package "tools".
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+
+      - name: Show Android SDK configuration
+        shell: bash
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-}"
+          test -d "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/nonexistent}}/platforms"
 
       - name: Run JVM unit tests
         run: gradle :app:testDebugUnitTest --no-daemon
