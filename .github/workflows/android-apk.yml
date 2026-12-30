@@ -8,14 +8,15 @@ on:
 permissions:
   contents: read
 
-# Do not cancel an active build when another run is queued.
+# Keep only the newest build for this branch; do not leave stale runs queued.
 concurrency:
   group: flappypilot-android-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # Use the stable Ubuntu 22.04 image rather than the moving ubuntu-latest alias.
+    runs-on: ubuntu-22.04
     timeout-minutes: 30
 
     steps:
@@ -28,20 +29,21 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # GitHub-hosted Ubuntu runners already include the Android SDK.
-      # Avoid android-actions/setup-android here: its package setup previously
-      # attempted to install the obsolete SDK package "tools".
+      # GitHub-hosted Ubuntu images include the Android SDK. Do not invoke
+      # android-actions/setup-android: it attempted to install obsolete "tools".
+      - name: Verify Android SDK
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$SDK_ROOT"
+          test -d "$SDK_ROOT/platforms"
+          echo "Android SDK: $SDK_ROOT"
+          ls "$SDK_ROOT/platforms"
+
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
-      - name: Show Android SDK configuration
-        shell: bash
-        run: |
-          echo "ANDROID_HOME=${ANDROID_HOME:-}"
-          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-}"
-          test -d "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/nonexistent}}/platforms"
 
       - name: Run JVM unit tests
         run: gradle :app:testDebugUnitTest --no-daemon
