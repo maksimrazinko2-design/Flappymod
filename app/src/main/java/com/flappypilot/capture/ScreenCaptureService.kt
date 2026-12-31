@@ -227,7 +227,7 @@ class ScreenCaptureService : Service() {
             val latencyMs = Diagnostics.medianFrameToGestureMs() ?: FlightController.cooldownMs
             val tap = FlightController.onPixels(pixels, width, height, timestamp / 1_000_000L, latencyMs)
             val service = GameTapService.instance
-            if (FlightController.debugOverlayEnabled && !FlightController.autopilotEnabled && service != null) {
+            if (FlightController.debugOverlayEnabled && service != null) {
                 service.updateOverlay(FlightController.latestDetection, FlightController.confidence, FlightController.lastStatus)
             }
             if (tap) {

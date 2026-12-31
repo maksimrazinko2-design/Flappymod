@@ -147,7 +147,6 @@ class MainActivity : ComponentActivity() {
                                 enabled = false
                             } else {
                                 FlightController.updateAutopilotState(requested)
-                                if (requested) GameTapService.instance?.updateOverlay(null, 0f, "Оверлей скрыт во время автопилота")
                                 enabled = requested
                                 FlightController.lastStatus = if (requested) "Автопилот включён · ожидание распознавания" else "Автопилот выключен пользователем"
                             }
@@ -168,7 +167,7 @@ class MainActivity : ComponentActivity() {
                 Slider(value = vMin, onValueChange = { vMin = minOf(it, vMax); saveSettings() }, valueRange = 0f..255f)
                 Slider(value = vMax, onValueChange = { vMax = maxOf(it, vMin); saveSettings() }, valueRange = 0f..255f)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Диагностический оверлей (виден при выключенном автопилоте)")
+                    Text("Диагностический оверлей (виден и при включённом автопилоте)")
                     Switch(checked = debug, onCheckedChange = {
                         debug = it
                         saveSettings()
@@ -196,7 +195,7 @@ class MainActivity : ComponentActivity() {
                 OutlinedButton(onClick = { FlightController.reset() }, modifier = Modifier.fillMaxWidth()) {
                     Text("Сбросить отслеживание")
                 }
-                Text("HSV: шапка 0–20° и 336–360°; торцы 172–208°. Геометрия пока задана долями всего кадра, игровое поле автоматически не калибруется. Оверлей можно включить только для сравнения кадров при выключенном автопилоте.", style = MaterialTheme.typography.bodySmall)
+                Text("HSV: шапка 0–20° и 336–360°; торцы 172–208°. Геометрия пока задана долями всего кадра, игровое поле автоматически не калибруется. Оверлей отображает распознавание и при включённом автопилоте.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }

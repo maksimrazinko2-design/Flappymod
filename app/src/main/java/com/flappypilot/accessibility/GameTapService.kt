@@ -175,8 +175,8 @@ class GameTapService : AccessibilityService() {
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            // Accessibility overlays may be mirrored by MediaProjection. Never draw during live autopilot.
-            if (!FlightController.debugOverlayEnabled || FlightController.autopilotEnabled) return
+            // Keep diagnostics visible during autopilot; the overlay is non-touchable.
+            if (!FlightController.debugOverlayEnabled) return
             val d = detection
             if (d != null) {
                 canvas.save()
