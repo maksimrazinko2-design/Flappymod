@@ -55,13 +55,17 @@ class FlightControlPolicyTest {
         assertTrue(decision.tap)
     }
 
-    @Test fun fourConsecutiveMissesFailClosed() {
+    @Test fun consecutiveMissesWaitForDetectionWithoutDisarmingAutopilot() {
         val p = FlightControlPolicy()
         p.onDetection(100f, 200f, 1_000L, 100L, 100L, true)
-        repeat(3) { assertFalse(p.onMiss(1_010L + it * 10, 100L, 100L).disarmed) }
-        val fourth = p.onMiss(1_050L, 100L, 100L)
-        assertTrue(fourth.disarmed)
-        assertEquals(4, fourth.misses)
+        repeat(8) { index ->
+            val miss = p.onMiss(1_010L + index * 10, 100L, 100L)
+            assertFalse(miss.tap)
+            assertFalse(miss.disarmed)
+        }
+        val recovered = p.onDetection(110f, 200f, 1_200L, 100L, 100L, true)
+        assertFalse(recovered.disarmed)
+        assertEquals(0, recovered.misses)
     }
 
 

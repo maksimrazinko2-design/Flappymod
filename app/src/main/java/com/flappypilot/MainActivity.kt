@@ -168,8 +168,15 @@ class MainActivity : ComponentActivity() {
                 Slider(value = vMin, onValueChange = { vMin = minOf(it, vMax); saveSettings() }, valueRange = 0f..255f)
                 Slider(value = vMax, onValueChange = { vMax = maxOf(it, vMin); saveSettings() }, valueRange = 0f..255f)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Оверлей (тест захвата; при автопилоте скрывается)")
-                    Switch(checked = debug, onCheckedChange = { debug = it; saveSettings() })
+                    Text("Диагностический оверлей (виден при выключенном автопилоте)")
+                    Switch(checked = debug, onCheckedChange = {
+                        debug = it
+                        saveSettings()
+                        GameTapService.instance?.updateOverlay(
+                            FlightController.latestDetection, FlightController.confidence,
+                            if (it) FlightController.lastStatus else "Оверлей выключен"
+                        )
+                    })
                 }
 
                 OutlinedButton(

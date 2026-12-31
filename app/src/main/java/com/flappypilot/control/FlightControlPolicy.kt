@@ -39,9 +39,10 @@ class FlightControlPolicy(
 
     @Synchronized fun onMiss(nowMs: Long, pipelineLatencyMs: Long, cooldownMs: Long): Decision {
         misses++
+        // Missing frames are not proof that the service is broken. Never tap without
+        // a fresh or safely extrapolated detection; wait for the next valid frame.
         if (misses >= missLimit) {
-            disarmed = true
-            return Decision(false, null, velocityY, misses, true, "Потеря детекции: $misses промаха подряд")
+            return Decision(false, null, velocityY, misses, false, "Нет распознавания · ожидание кадра ($misses)")
         }
         val age = nowMs - lastDetectionAtMs
         if (lastBirdY.isFinite() && age in 0..maxExtrapolationMs) {

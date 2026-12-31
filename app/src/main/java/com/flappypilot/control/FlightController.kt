@@ -22,7 +22,7 @@ object FlightController {
     @Volatile var capVMin = 200
     @Volatile var capVMax = 255
     // Default OFF. When enabled for capture-loop testing, it is hidden while autopilot runs.
-    @Volatile var debugOverlayEnabled = false
+    @Volatile var debugOverlayEnabled = true
 
     private val policy = FlightControlPolicy()
     private const val SAFE_GAP_MARGIN_FRACTION = 0.12f
@@ -65,7 +65,7 @@ object FlightController {
         capSMax = p.getInt("cap_s_max", 170).coerceIn(capSMin, 254)
         capVMin = p.getInt("cap_v_min", 200).coerceIn(0, 255)
         capVMax = p.getInt("cap_v_max", 255).coerceIn(capVMin, 255)
-        debugOverlayEnabled = p.getBoolean("debug_overlay", false)
+        debugOverlayEnabled = p.getBoolean("debug_overlay", true)
         Diagnostics.event("SETTINGS", "Loaded offset=$offsetFraction cooldown=$cooldownMs capS=$capSMin..$capSMax capV=$capVMin..$capVMax overlay=$debugOverlayEnabled")
     }
 
