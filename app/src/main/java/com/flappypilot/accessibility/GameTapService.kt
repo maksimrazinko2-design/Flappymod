@@ -29,7 +29,10 @@ class GameTapService : AccessibilityService() {
     private val gestureInFlightSinceMs = AtomicLong(0L)
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
-    override fun onInterrupt() = Unit
+    override fun onInterrupt() {
+        stopAutopilotIfRunning("Служба специальных возможностей прервана · автопилот выключен")
+        Diagnostics.event("ACCESSIBILITY", "Service interrupted; autopilot stopped")
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -101,9 +104,14 @@ class GameTapService : AccessibilityService() {
             }
             val nowMs = SystemClock.elapsedRealtime()
             val busySince = gestureInFlightSinceMs.get()
-            if (busySince != 0L && nowMs - busySince < GESTURE_IN_FLIGHT_TIMEOUT_MS) {
-                Diagnostics.event("TAP_SKIPPED", "previous gesture still in flight")
-                FlightController.onGestureCancelled()
+            if (busySince != 0L) {
+                val elapsed = nowMs - busySince
+                if (elapsed >= GESTURE_IN_FLIGHT_TIMEOUT_MS) {
+                    Diagnostics.event("GESTURE_TIMEOUT", "Previous gesture callback missing after ${elapsed}ms; stopping to prevent overlap")
+                    FlightController.stopAutopilot("Android не завершил предыдущее касание · автопилот остановлен")
+                } else {
+                    Diagnostics.event("TAP_SKIPPED", "previous gesture still in flight (${elapsed}ms)")
+                }
                 return@post
             }
             gestureInFlightSinceMs.set(nowMs)
@@ -181,7 +189,7 @@ class GameTapService : AccessibilityService() {
             if (d != null) {
                 canvas.save()
                 canvas.scale(FlightController.overlayScale, FlightController.overlayScale)
-                paint.color = Color.RED
+                paint.color = Color.MAGENTA // Avoid feeding a red detector outline back as a false bird candidate.
                 canvas.drawRect(rect(d.birdBox), paint)
                 paint.color = Color.CYAN
                 canvas.drawRect(rect(d.upperCap), paint)

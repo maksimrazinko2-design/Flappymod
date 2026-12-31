@@ -94,13 +94,16 @@ public class Harness {
             FlightControlPolicy.Decision d = new FlightControlPolicy().onDetection(230f, 150f, 1000L, 60L, 60L, true, 80f, 220f);
             check("tapBelow", d.tap);
         });
-        test("fourConsecutiveMissesFailClosed", () -> {
+        test("consecutiveMissesWaitForDetectionWithoutDisarmingAutopilot", () -> {
             FlightControlPolicy p = new FlightControlPolicy();
             p.onDetection(100f, 200f, 1000L, 100L, 100L, true);
-            for (int i = 0; i < 3; i++) check("notYet" + i, !p.onMiss(1010L + i * 10, 100L, 100L).disarmed);
-            FlightControlPolicy.Decision fourth = p.onMiss(1050L, 100L, 100L);
-            check("disarmed", fourth.disarmed);
-            check("misses4", fourth.misses == 4);
+            for (int i = 0; i < 8; i++) {
+                FlightControlPolicy.Decision miss = p.onMiss(1010L + i * 10, 100L, 100L);
+                check("noTap" + i, !miss.tap);
+                check("notDisarmed" + i, !miss.disarmed);
+            }
+            FlightControlPolicy.Decision recovered = p.onDetection(110f, 200f, 1200L, 100L, 100L, true);
+            check("recovered", !recovered.disarmed && recovered.misses == 0);
         });
         test("cancelledGestureRearmsButStillHonorsCooldown", () -> {
             FlightControlPolicy p = new FlightControlPolicy(2L);

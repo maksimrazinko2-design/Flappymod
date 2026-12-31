@@ -2,7 +2,7 @@ package com.flappypilot.control
 
 /** Pure control state machine; screen coordinates use positive Y downward. */
 class FlightControlPolicy(
-    // Four misses tolerate up to three transient bad frames, then fail closed; this is a conservative starting point, not a measured optimum.
+    // After four misses, stop extrapolating stale coordinates and wait for a fresh detection; do not disarm the autopilot.
     private val missLimit: Int = 4,
     private val maxExtrapolationMs: Long = 120L,
     private val hysteresisPx: Float = 8f,

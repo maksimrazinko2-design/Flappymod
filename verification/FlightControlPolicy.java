@@ -29,7 +29,7 @@ public class FlightControlPolicy {
     }
     public Decision onMiss(long nowMs, long pipelineLatencyMs, long cooldownMs) {
         misses++;
-        if (misses >= missLimit) { disarmed = true; return new Decision(false, null, velocityY, misses, true, "Потеря детекции: " + misses + " промаха подряд"); }
+        if (misses >= missLimit) { return new Decision(false, null, velocityY, misses, false, "Нет распознавания · ожидание кадра (" + misses + ")"); }
         long age = nowMs - lastDetectionAtMs;
         if (Float.isFinite(lastBirdY) && age >= 0 && age <= maxExtrapolationMs) {
             float predicted = lastBirdY + velocityY * (age / 1000f + Math.max(0L, pipelineLatencyMs) / 1000f);

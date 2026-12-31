@@ -21,7 +21,7 @@ object FlightController {
     @Volatile var capSMax = 170
     @Volatile var capVMin = 200
     @Volatile var capVMax = 255
-    // Default OFF. When enabled for capture-loop testing, it is hidden while autopilot runs.
+    // Diagnostic overlay remains visible during autopilot; detector-safe colors prevent red-outline feedback.
     @Volatile var debugOverlayEnabled = true
 
     private val policy = FlightControlPolicy()
@@ -54,7 +54,7 @@ object FlightController {
         val capSMax: Int = 170,
         val capVMin: Int = 200,
         val capVMax: Int = 255,
-        val debugOverlayEnabled: Boolean = false
+        val debugOverlayEnabled: Boolean = true
     )
 
     fun loadSettings(context: Context) {

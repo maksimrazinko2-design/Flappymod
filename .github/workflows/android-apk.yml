@@ -45,6 +45,9 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Run Java verification harness
+        run: bash verification/run.sh
+
       - name: Run JVM unit tests
         run: gradle :app:testDebugUnitTest --no-daemon
 
