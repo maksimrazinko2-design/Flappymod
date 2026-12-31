@@ -4,7 +4,7 @@
 2. Проверьте, что `.github/workflows/android-apk.yml` находится в корне репозитория по пути `.github/workflows/android-apk.yml`.
 3. Откройте репозиторий на GitHub → вкладка **Actions**.
 4. Выберите workflow **Build FlappyPilot APK**.
-5. Нажмите **Run workflow** → ещё раз **Run workflow**.
+5. Нажмите **Run workflow** один раз и подтвердите запуск, если GitHub запросит подтверждение.
 6. Откройте появившийся запуск. Дождитесь зелёной отметки **Success**.
 7. Внизу страницы запуска в разделе **Artifacts** скачайте `FlappyPilot-debug-apk` и распакуйте ZIP — внутри будет APK.
 

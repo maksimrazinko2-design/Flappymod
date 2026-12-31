@@ -8,8 +8,12 @@ workflows:
       vars:
         PACKAGE_NAME: "com.flappypilot"
     scripts:
+      - name: Run Java verification harness
+        script: bash verification/run.sh
       - name: Run JVM unit tests
         script: gradle :app:testDebugUnitTest --no-daemon
+      - name: Run Android lint
+        script: gradle :app:lintDebug --no-daemon
       - name: Build debug APK
         script: gradle :app:assembleDebug --no-daemon
     artifacts:
