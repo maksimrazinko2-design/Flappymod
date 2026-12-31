@@ -51,6 +51,12 @@ class PixelDetectorTest {
         assertNull(PixelDetector.detect(frame(includeBird = false), 360, 600, 40, 170, 200, 255, 0f, 1_000L))
     }
 
+    @Test fun magentaOverlayOutlineDoesNotPassBirdMask() {
+        val pixels = frame(includeBird = false)
+        for (y in 180 until 201) for (x in 30 until 51) pixels[y * 360 + x] = 0xffff00ff.toInt()
+        assertNull(PixelDetector.detect(pixels, 360, 600, 40, 170, 200, 255, 0f, 1_000L))
+    }
+
     @Test fun pureCyanOverlayColorDoesNotPassCapMask() {
         val pixels = frame()
         for (y in 120 until 144) for (x in 190 until 270) pixels[y * 360 + x] = 0xff00ffff.toInt()

@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
 
         MaterialTheme {
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+                Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text("FlappyPilot", style = MaterialTheme.typography.headlineLarge)

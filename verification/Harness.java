@@ -53,6 +53,11 @@ public class Harness {
         });
         test("missingBirdIsAMiss", () ->
             check("null", PixelDetector.detect(frame(false, true, true, 360, 600), 360, 600, 40, 170, 200, 255, 0f, 1000L, null) == null));
+        test("magentaOverlayOutlineDoesNotPassBirdMask", () -> {
+            int[] p = frame(false, true, true, 360, 600);
+            rect(p, 360, 30, 180, 51, 201, 0xffff00ff);
+            check("null", PixelDetector.detect(p, 360, 600, 40, 170, 200, 255, 0f, 1000L, null) == null);
+        });
         test("pureCyanOverlayColorDoesNotPassCapMask", () -> {
             int[] p = frame360();
             rect(p, 360, 190, 120, 270, 144, 0xff00ffff);
