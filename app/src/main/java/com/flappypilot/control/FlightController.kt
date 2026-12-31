@@ -65,7 +65,7 @@ object FlightController {
         capSMax = p.getInt("cap_s_max", 170).coerceIn(capSMin, 254)
         capVMin = p.getInt("cap_v_min", 200).coerceIn(0, 255)
         capVMax = p.getInt("cap_v_max", 255).coerceIn(capVMin, 255)
-        debugOverlayEnabled = p.getBoolean("debug_overlay", true)
+        debugOverlayEnabled = true // Restore the diagnostic overlay after upgrading from builds where it defaulted OFF.
         Diagnostics.event("SETTINGS", "Loaded offset=$offsetFraction cooldown=$cooldownMs capS=$capSMin..$capSMax capV=$capVMin..$capVMax overlay=$debugOverlayEnabled")
     }
 
